@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "wt-cleanup-on-close",
+      "when": { "event": "workspace.closed" },
+      "rate_limit": { "interval_seconds": 1, "maximum": 20 },
+      "then": [
+        { "action": "run", "command": "$HOME/.local/bin/wt _on-close", "timeout_seconds": 120 }
+      ]
+    }
+  ]
+}

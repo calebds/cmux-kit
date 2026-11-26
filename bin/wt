@@ -1,0 +1,331 @@
+#!/bin/zsh
+# wt — git worktrees as cmux workspaces, one sidebar group per repo.
+# See README.md for the full picture.
+
+emulate -L zsh
+setopt err_return pipe_fail no_unset
+
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export CMUX_QUIET=1
+WT_HOME=${WT_HOME:-$HOME/worktrees}
+CMUX=${CMUX_BUNDLED_CLI_PATH:-/Applications/cmux.app/Contents/Resources/bin/cmux}
+STATE_DIR="$HOME/.local/state/wt"
+LOG="$STATE_DIR/wt.log"
+mkdir -p "$STATE_DIR"
+
+usage() {
+  cat <<'EOF'
+wt — git worktrees as cmux workspaces, one sidebar group per repo
+
+Usage:
+  wt [new] [name] [-b base] [-p prompt]
+                       Create ~/worktrees/<repo>/<name> on branch <prefix>/<name>
+                       and open it as a cmux workspace running Claude.
+                       Name is auto-generated if omitted. -p passes an initial prompt.
+  wt rm [-f] <name>    Remove a worktree. Refuses while its workspace is open or
+                       it has uncommitted changes; -f closes/discards anyway.
+  wt rename <name>     (inside a worktree) Rename its branch and workspace title.
+  wt ls                List wt worktrees for the current repo.
+  wt doctor            Check cmux, config links, and the cleanup automation.
+
+Config:
+  WT_HOME                  worktree root (default ~/worktrees)
+  git config wt.branchPrefix   branch prefix (default $USER)
+  <repo>/.wt/setup         optional executable run in a new worktree before Claude
+                           starts; env WT_ROOT_PATH, WT_NAME, WT_PATH
+
+Closing a worktree's workspace cleans it up automatically (see README).
+EOF
+}
+
+CITIES=(
+  accra adelaide algiers amman amsterdam ankara antwerp athens auckland austin
+  baku bamako bangkok barcelona beirut belfast belgrade bergen berlin bern
+  bilbao bogota bologna bordeaux boston bratislava brisbane bristol bruges brussels
+  bucharest budapest cairo calgary cardiff cartagena casablanca chennai chicago copenhagen
+  cordoba cork dakar dallas delhi denver dhaka dublin dubrovnik durban
+  edinburgh florence fukuoka galway geneva genoa ghent glasgow granada graz
+  guadalajara hamburg hanoi havana helsinki hobart honolulu houston istanbul jakarta
+  jaipur kampala karachi kathmandu kigali kingston kyoto lagos lahore leeds
+  leipzig lima lisbon liverpool ljubljana lyon madrid malaga manila marseille
+  medellin melbourne memphis milan minsk montevideo montreal mumbai munich nairobi
+  nantes naples nice oaxaca osaka oslo ottawa oxford palermo paris
+  perth porto prague quebec quito reykjavik riga rome rotterdam salzburg
+  santiago sapporo sarajevo seattle seoul seville shanghai singapore sofia split
+  stockholm sydney taipei tallinn tampere tbilisi tokyo toronto toulouse tunis
+  turin utrecht valencia valletta vancouver venice verona vienna vilnius warsaw
+  wellington windhoek yerevan zagreb zurich
+)
+
+log()    { print -r -- "$(date '+%F %T') $*" >> "$LOG"; }
+die()    { print -u2 -r -- "wt: $*"; return 1; }
+notify() { "$CMUX" notify --title "$1" --body "$2" >/dev/null 2>&1 || true; }
+
+# Main checkout for the repo containing $1 (works from inside any of its worktrees).
+repo_root() {
+  local common
+  common=$(git -C "${1:-.}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  print -r -- "${common:h}"
+}
+
+default_base() {
+  local root=$1 ref
+  ref=$(git -C "$root" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) && { print -r -- "$ref"; return; }
+  git -C "$root" show-ref -q --verify refs/remotes/origin/main && { print origin/main; return; }
+  print HEAD
+}
+
+branch_prefix() {
+  local p
+  p=$(git -C "$1" config wt.branchPrefix 2>/dev/null) || p=$USER
+  print -r -- "$p"
+}
+
+name_taken() {  # root repo_dir prefix name
+  [[ -e $2/$4 ]] || git -C "$1" show-ref -q --verify "refs/heads/$3/$4"
+}
+
+auto_name() {
+  local root=$1 repo_dir=$2 prefix=$3 n i
+  for i in {1..50}; do
+    n=${CITIES[$(( RANDOM % ${#CITIES} + 1 ))]}
+    name_taken "$root" "$repo_dir" "$prefix" "$n" || { print -r -- "$n"; return; }
+  done
+  for i in {2..99}; do
+    n=${CITIES[$(( RANDOM % ${#CITIES} + 1 ))]}-$i
+    name_taken "$root" "$repo_dir" "$prefix" "$n" || { print -r -- "$n"; return; }
+  done
+  die "could not generate a free name"
+}
+
+# Open workspaces across all windows, one JSON object per line: {ref, id, cwd, title}
+all_workspaces() {
+  local w
+  for w in $("$CMUX" list-windows --json 2>/dev/null | jq -r '.[].id'); do
+    "$CMUX" workspace list --window "$w" --json 2>/dev/null \
+      | jq -c '.workspaces[] | {ref, id, cwd: .current_directory, title}'
+  done
+}
+
+workspaces_in() {  # ids of open workspaces whose cwd is $1 or below
+  all_workspaces | jq -r --arg d "$1" 'select(.cwd == $d or (.cwd | startswith($d + "/"))) | .id'
+}
+
+# Get or create the sidebar group for a repo; prints its ref.
+# Groups are keyed by external id so repeated calls find the same group.
+ensure_group() {
+  local root=$1 key="wt:$1" name=${1:t} gid anchor
+  gid=$("$CMUX" workspace-group list --json 2>/dev/null \
+    | jq -r --arg k "$key" '.groups[] | select(.external_id == $k) | .ref' | head -1)
+  if [[ -z $gid ]]; then
+    # Anchor the group on a workspace already open at the main checkout, if any.
+    anchor=$(all_workspaces | jq -r --arg r "$root" 'select(.cwd == $r) | .id' | head -1)
+    local -a src=(--cwd "$root")
+    [[ -n $anchor ]] && src=(--from "$anchor")
+    gid=$("$CMUX" workspace-group create --name "$name" "${src[@]}" --external-id "$key" --json \
+      | jq -r '.group.ref // .ref')
+  fi
+  print -r -- "$gid"
+}
+
+cmd_new() {
+  local name="" base="" prompt="" launcher=0
+  while (( $# )); do
+    case $1 in
+      -b|--base)   base=$2; shift 2 ;;
+      -p|--prompt) prompt=$2; shift 2 ;;
+      --launcher)  launcher=1; shift ;;   # invoked by the ⌘N action in a throwaway tab
+      -h|--help)   usage; return ;;
+      -*)          die "unknown option $1" ;;
+      *)           name=$1; shift ;;
+    esac
+  done
+
+  local root
+  if ! root=$(repo_root); then
+    if (( launcher )); then
+      # ⌘N outside a git repo behaves like a plain new workspace.
+      "$CMUX" workspace create --cwd "$PWD" --focus true >/dev/null
+      close_launcher; return
+    fi
+    die "not in a git repo"
+  fi
+
+  local repo_dir="$WT_HOME/${root:t}" prefix
+  prefix=$(branch_prefix "$root")
+  [[ -z $name ]] && name=$(auto_name "$root" "$repo_dir" "$prefix")
+  [[ -z $base ]] && base=$(default_base "$root")
+  local dir="$repo_dir/$name" branch="$prefix/$name"
+
+  print -r -- "wt: creating $name from $base"
+  git -C "$root" fetch -q origin 2>/dev/null || true
+  if git -C "$root" show-ref -q --verify "refs/heads/$branch"; then
+    git -C "$root" worktree add -q "$dir" "$branch"
+  else
+    # --no-track: otherwise the branch tracks the base, and a bare `git pull` pulls main.
+    git -C "$root" worktree add -q --no-track -b "$branch" "$dir" "$base"
+  fi
+
+  # Ignored env files don't come with a worktree; copy the main checkout's.
+  local f
+  for f in "$root"/.env(N) "$root"/.env.*(N); do
+    [[ -f $f ]] && git -C "$root" check-ignore -q "$f" && cp "$f" "$dir/"
+  done
+
+  # A committed .wt/setup wins; otherwise use the main checkout's (possibly untracked) copy.
+  local setup_script="" setup=""
+  if   [[ -x $dir/.wt/setup ]];  then setup_script=$dir/.wt/setup
+  elif [[ -x $root/.wt/setup ]]; then setup_script=$root/.wt/setup
+  fi
+  [[ -n $setup_script ]] && setup="WT_ROOT_PATH=${(q)root} WT_NAME=${(q)name} WT_PATH=${(q)dir} ${(q)setup_script};"
+
+  local agent="claude"
+  [[ -n $prompt ]] && agent="claude ${(q)prompt}"
+
+  local gid ws
+  gid=$(ensure_group "$root")
+  local -a placement=(--group "$gid")
+  [[ -n ${CMUX_WORKSPACE_ID:-} ]] && placement+=(--group-placement afterCurrent --group-reference "$CMUX_WORKSPACE_ID")
+  ws=$("$CMUX" workspace create --name "$name" --cwd "$dir" --focus true \
+        "${placement[@]}" --command "$setup $agent")
+  log "new $name dir=$dir branch=$branch base=$base $ws"
+  print -r -- "wt: $name → $dir"
+
+  (( launcher )) && close_launcher
+  return 0
+}
+
+# Close the ⌘N launcher tab. --force because this script is still running in it.
+close_launcher() {
+  [[ -n ${CMUX_SURFACE_ID:-} ]] && "$CMUX" close-surface --force --surface "$CMUX_SURFACE_ID" \
+    ${CMUX_WORKSPACE_ID:+--workspace "$CMUX_WORKSPACE_ID"} >/dev/null 2>&1
+  return 0
+}
+
+# Remove a worktree whose workspace is gone. Idempotent; never removes uncommitted work
+# and only deletes branches that are merged.
+cleanup_dir() {
+  local dir=$1 why=$2 top
+  [[ $dir == $WT_HOME/* && -d $dir ]] || return 0
+  top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || return 0
+  dir=$top
+  [[ $dir == $WT_HOME/*/* ]] || return 0
+
+  if [[ -n $(workspaces_in "$dir") ]]; then
+    log "skip $dir: still open in another workspace"; return 0
+  fi
+
+  local root name branch
+  root=$(repo_root "$dir") || return 0
+  name=${dir:t}
+  branch=$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null || true)
+
+  if [[ -n $(git -C "$dir" status --porcelain 2>/dev/null) ]]; then
+    log "keep $dir: uncommitted changes ($why)"
+    notify "Kept worktree $name" "It has uncommitted changes. Remove later with: wt rm $name"
+    return 0
+  fi
+
+  git -C "$root" worktree remove "$dir" 2>>"$LOG" || { log "remove failed $dir"; return 0; }
+  log "removed $dir ($why)"
+
+  [[ -z $branch ]] && return 0
+  local base merged=0
+  base=$(default_base "$root")
+  git -C "$root" merge-base --is-ancestor "$branch" "$base" 2>/dev/null && merged=1
+  # Squash merges never look merged to git; ask GitHub.
+  if (( ! merged )) && command -v gh >/dev/null; then
+    [[ $(cd "$root" && gh pr view "$branch" --json state -q .state 2>/dev/null) == MERGED ]] && merged=1
+  fi
+  if (( merged )); then
+    git -C "$root" branch -D "$branch" >/dev/null 2>&1 && log "deleted branch $branch"
+  else
+    log "kept branch $branch (unmerged)"
+    notify "Archived $name" "Worktree removed; branch $branch kept (not merged)."
+  fi
+}
+
+# Called by the cmux automation rule on workspace.closed.
+cmd_on_close() {
+  local ev=${CMUX_AUTOMATION_EVENT_JSON:-${CMUX_AUTOMATION_EVENT:-}} cwd
+  [[ -z $ev ]] && return 0
+  cwd=$(print -r -- "$ev" | jq -r '.payload.cwd // empty')
+  [[ $cwd == $WT_HOME/* ]] || return 0
+  # Let the close settle, and do nothing if cmux itself is going away.
+  sleep 2
+  "$CMUX" ping >/dev/null 2>&1 || { log "skip $cwd: cmux not responding"; return 0; }
+  cleanup_dir "$cwd" "workspace closed"
+}
+
+cmd_rm() {
+  local force=0
+  [[ ${1:-} == -f ]] && { force=1; shift; }
+  [[ -z ${1:-} ]] && die "usage: wt rm [-f] <name>"
+  local root; root=$(repo_root) || die "not in a git repo"
+  local dir="$WT_HOME/${root:t}/$1"
+  [[ -d $dir ]] || die "no worktree at $dir"
+
+  local -a open=(${(f)"$(workspaces_in "$dir")"})
+  if (( ${#open} && ! force )); then
+    die "workspace still open for $1. Close it (cleanup runs automatically), or: wt rm -f $1"
+  fi
+  local w
+  for w in $open; do "$CMUX" workspace close --workspace "$w" --force >/dev/null; done
+
+  if [[ -n $(git -C "$dir" status --porcelain) ]]; then
+    (( force )) || die "$1 has uncommitted changes; use: wt rm -f $1"
+    git -C "$root" worktree remove --force "$dir"
+    log "force-removed $dir"
+    print -r -- "wt: removed $1 (discarded uncommitted changes); branch kept"
+    return 0
+  fi
+  cleanup_dir "$dir" "wt rm"
+  [[ -d $dir ]] || print -r -- "wt: removed $1"
+}
+
+cmd_rename() {
+  [[ -z ${1:-} ]] && die "usage: wt rename <new-name>"
+  local top root prefix old
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || die "not in a git repo"
+  [[ $top == $WT_HOME/* ]] || die "not inside a wt worktree"
+  root=$(repo_root); prefix=$(branch_prefix "$root")
+  old=$(git symbolic-ref --short HEAD)
+  git branch -m "$old" "$prefix/$1"
+  [[ -n ${CMUX_WORKSPACE_ID:-} ]] && "$CMUX" workspace rename "$CMUX_WORKSPACE_ID" --title "$1" >/dev/null
+  print -r -- "wt: branch $old → $prefix/$1 (directory unchanged: $top)"
+}
+
+cmd_ls() {
+  local root; root=$(repo_root) || die "not in a git repo"
+  git -C "$root" worktree list | grep -F -- "$WT_HOME/" || print "no wt worktrees for ${root:t}"
+}
+
+cmd_doctor() {
+  local kit=${${(%):-%x}:A:h:h} ok=1
+  check() { if eval "$2" >/dev/null 2>&1; then print "  ok    $1"; else print "  FAIL  $1${3:+ — $3}"; ok=0; fi; }
+  print "wt doctor"
+  check "cmux reachable"            '"$CMUX" ping'                         "is cmux running?"
+  check "jq installed"              'command -v jq'
+  check "gh installed (optional)"   'command -v gh'                        "squash-merged branches won't be detected"
+  check "wt on PATH is this script" '[[ $(command -v wt) -ef ${(%):-%x} ]]'
+  local link target
+  for link target in \
+      ~/.config/cmux/cmux.json      "$kit/cmux/cmux.json" \
+      ~/.cmuxterm/automations.json  "$kit/cmux/automations.json"; do
+    check "${link/#$HOME/~} → repo" "[[ -L ${(q)link} && ${(q)link} -ef ${(q)target} ]]" "run install.sh (cmux may have replaced the link with a copy)"
+  done
+  check "cleanup automation loaded" '"$CMUX" automation list | grep -q "wt-cleanup-on-close \[enabled\]"' "cmux automation reload"
+  check "cmux config valid"         '"$CMUX" config validate'
+  (( ok ))
+}
+
+case ${1:-} in
+  new)            shift; cmd_new "$@" ;;
+  rm)             shift; cmd_rm "$@" ;;
+  rename)         shift; cmd_rename "$@" ;;
+  ls)             cmd_ls ;;
+  doctor)         cmd_doctor ;;
+  _on-close)      cmd_on_close ;;
+  -h|--help|help) usage ;;
+  *)              cmd_new "$@" ;;   # `wt` / `wt <name>` = `wt new`
+esac

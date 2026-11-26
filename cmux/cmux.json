@@ -1,0 +1,40 @@
+{
+  "$schema": "https://raw.githubusercontent.com/manaflow-ai/cmux/main/web/data/cmux.schema.json",
+  "schemaVersion": 1,
+
+  "actions": {
+    // ⌘N: inside a git repo, create a worktree workspace; elsewhere, a plain workspace.
+    "wt-new": {
+      "type": "command",
+      "title": "New Worktree",
+      "command": "wt new --launcher",
+      "target": "newTabInCurrentPane",
+      "icon": { "type": "symbol", "name": "arrow.triangle.branch" }
+    },
+    // ⌘T: new Claude tab in the current workspace.
+    "claude-tab": {
+      "type": "agent",
+      "agent": "claude",
+      "title": "New Claude Tab",
+      "shortcut": "cmd+t"
+    }
+  },
+
+  "shortcuts": {
+    "bindings": {
+      // Plain terminal tab, displaced from ⌘T.
+      "newSurface": "ctrl+opt+cmd+t"
+    }
+  },
+
+  "ui": {
+    "newWorkspace": {
+      "action": "wt-new",
+      "contextMenu": [
+        { "action": "wt-new", "title": "New Worktree" },
+        { "type": "separator" },
+        { "action": "cmux.newTerminal", "title": "New Terminal" }
+      ]
+    }
+  }
+}
