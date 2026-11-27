@@ -47,7 +47,7 @@ Requires: cmux, git, `jq`, zsh. Optional: `gh` (detects squash-merged PRs during
 ### Creating (`wt new`)
 
 1. Resolves the repo's main checkout (works from inside any of its worktrees).
-2. Picks a free city name if none given, and creates `~/worktrees/<repo>/<name>` on branch `<prefix>/<name>` from `origin/HEAD` (`--no-track`, so a bare `git pull` doesn't pull main into it).
+2. Picks a free star name if none given, and creates `~/worktrees/<repo>/<name>` on branch `<prefix>/<name>` from `origin/HEAD` (`--no-track`, so a bare `git pull` doesn't pull main into it).
 3. Copies gitignored `.env` / `.env.*` from the main checkout.
 4. Gets or creates the repo's sidebar group (keyed by external id `wt:<repo root>`, so it's idempotent). See [Groups](#groups).
 5. Opens a workspace in that group running `.wt/setup` (if any) then `claude`. It's placed after the current workspace only when that workspace is in the same group; cmux rejects a placement reference from another group.

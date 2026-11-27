@@ -40,23 +40,29 @@ Closing a worktree's workspace cleans it up automatically (see README).
 EOF
 }
 
-CITIES=(
-  accra adelaide algiers amman amsterdam ankara antwerp athens auckland austin
-  baku bamako bangkok barcelona beirut belfast belgrade bergen berlin bern
-  bilbao bogota bologna bordeaux boston bratislava brisbane bristol bruges brussels
-  bucharest budapest cairo calgary cardiff cartagena casablanca chennai chicago copenhagen
-  cordoba cork dakar dallas delhi denver dhaka dublin dubrovnik durban
-  edinburgh florence fukuoka galway geneva genoa ghent glasgow granada graz
-  guadalajara hamburg hanoi havana helsinki hobart honolulu houston istanbul jakarta
-  jaipur kampala karachi kathmandu kigali kingston kyoto lagos lahore leeds
-  leipzig lima lisbon liverpool ljubljana lyon madrid malaga manila marseille
-  medellin melbourne memphis milan minsk montevideo montreal mumbai munich nairobi
-  nantes naples nice oaxaca osaka oslo ottawa oxford palermo paris
-  perth porto prague quebec quito reykjavik riga rome rotterdam salzburg
-  santiago sapporo sarajevo seattle seoul seville shanghai singapore sofia split
-  stockholm sydney taipei tallinn tampere tbilisi tokyo toronto toulouse tunis
-  turin utrecht valencia valletta vancouver venice verona vienna vilnius warsaw
-  wellington windhoek yerevan zagreb zurich
+# IAU-approved proper star names (lowercased, single-word only).
+STARS=(
+  acamar achernar acrab acrux adhafera adhara ain albali albireo alchiba alcor
+  alcyone aldebaran alderamin aldhibah alfirk algenib algieba algol algorab
+  alhena alioth aljanah alkaid alkalurops almaaz almach alnair alnasl alnilam
+  alnitak alniyat alphard alphecca alpheratz alrakis alrescha alsafi alsephina
+  alshain altair aludra alzirr ancha ankaa antares arcturus arneb ascella
+  asterope atik atria avior azha bellatrix betelgeuse biham canopus capella
+  caph castor cebalrai celaeno chara chertan cujam cursa dabih deneb denebola
+  diphda dschubba dubhe edasich electra elgafar elnath eltanin enif errai fang
+  fawaris fomalhaut furud gacrux giausar gienah girtab gomeisa grumium hadar
+  haedus hamal hassaleh heze homam iklil izar jabbah kang kochab kornephoros
+  kraz kurhah larawag lesath maasym maia marfik markab markeb matar mebsuta
+  megrez mekbuda menkalinan menkar menkent merak merope miaplacidus minkar
+  mintaka mira mirach mirfak mirzam mizar mothallah muphrid muscida naos
+  nashira nihal nunki nusakan peacock phact phecda pherkad pleione polaris
+  pollux porrima procyon propus rasalgethi rasalhague rastaban regulus rigel
+  rotanev rukbat sabik saclateni sadachbia sadalbari sadalmelik sadalsuud sadr
+  saiph salm sargas sarin schedar seginus shaula sheliak sheratan sirius
+  situla skat spica sualocin suhail sulafat syrma talitha tarazed taygeta
+  tejat terebellum thuban tureis tyl unukalhai vega vindemiatrix wasat wazn
+  wezen xamidimura yildun zaniah zaurak zavijava zosma zubenelgenubi
+  zubeneschamali
 )
 
 log()    { print -r -- "$(date '+%F %T') $*" >> "$LOG"; }
@@ -90,11 +96,11 @@ name_taken() {  # root repo_dir prefix name
 auto_name() {
   local root=$1 repo_dir=$2 prefix=$3 n i
   for i in {1..50}; do
-    n=${CITIES[$(( RANDOM % ${#CITIES} + 1 ))]}
+    n=${STARS[$(( RANDOM % ${#STARS} + 1 ))]}
     name_taken "$root" "$repo_dir" "$prefix" "$n" || { print -r -- "$n"; return; }
   done
   for i in {2..99}; do
-    n=${CITIES[$(( RANDOM % ${#CITIES} + 1 ))]}-$i
+    n=${STARS[$(( RANDOM % ${#STARS} + 1 ))]}-$i
     name_taken "$root" "$repo_dir" "$prefix" "$n" || { print -r -- "$n"; return; }
   done
   die "could not generate a free name"
