@@ -56,7 +56,9 @@ Requires: cmux, git, zsh, and the `Brewfile`: `jq`, `gh` (detects squash-merged 
 2. Picks a free star name if none given, and creates `~/worktrees/<repo>/<name>` on branch `<prefix>/<name>` from `origin/HEAD` (`--no-track`, so a bare `git pull` doesn't pull main into it).
 3. Copies gitignored `.env` / `.env.*` from the main checkout.
 4. Gets or creates the repo's sidebar group (keyed by external id `wt:<repo root>`, so it's idempotent). See [Groups](#groups).
-5. Opens a workspace in that group running `.wt/setup` (if any) then `claude`. It's placed after the current workspace only when that workspace is in the same group; cmux rejects a placement reference from another group.
+5. Opens a workspace in that group, split in two: on the left `.wt/setup` (if any) then `claude`; on the right three tabs, a plain shell, `yazi`, and `lazygit`, all in the worktree (quitting a tool leaves its tab's shell open). It's placed after the current workspace only when that workspace is in the same group; cmux rejects a placement reference from another group.
+
+cmux selects the last tab a layout creates. When the workspace takes focus, wt fixes that up afterwards so the shell tab shows and the agent pane has focus. Moving focus inside a workspace also brings it to the front, so a background workspace is left as created: same tab order, with lazygit showing.
 
 The new workspace takes focus only if you're looking at the workspace that ran `wt` (⌘N, or `wt` typed yourself). An agent running `wt -p …` in a background workspace doesn't pull you out of the one you're in. `WT_FOCUS=1`/`0` overrides.
 

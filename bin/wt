@@ -202,6 +202,34 @@ ensure_group() {
   print -r -- "$g"
 }
 
+# A worktree workspace: the agent on the left; on the right, tabs for a plain shell,
+# yazi, and lazygit, all in the worktree. Commands are typed into login shells, so
+# quitting yazi or lazygit leaves the tab's shell open for a rerun.
+# cmux selects the last tab a layout creates, so with "shell-last" the shell comes
+# last (selected) and fix_layout moves it to the front afterwards.
+workspace_layout() {  # dir name agent-command [shell-last]
+  jq -cn --arg dir "$1" --arg name "$2" --arg agent "$3" --arg order "${4:-}" '
+    {type: "terminal", cwd: $dir} as $shell
+    | [{type: "terminal", name: "yazi", cwd: $dir, command: "yazi"},
+       {type: "terminal", name: "lazygit", cwd: $dir, command: "lazygit"}] as $tools
+    | {direction: "horizontal", split: 0.5, children: [
+        {pane: {surfaces: [{type: "terminal", name: $name, cwd: $dir, command: $agent}]}},
+        {pane: {surfaces: (if $order == "shell-last" then $tools + [$shell] else [$shell] + $tools end)}}]}'
+}
+
+# Move the right pane's shell (selected, last) to the front and give focus back to the
+# agent pane. Moving focus within a workspace also selects it, so only for a workspace
+# that's being focused anyway. Cosmetic: never fails the create.
+fix_layout() {  # workspace ref
+  local tree left shell
+  tree=$("$CMUX" tree --workspace "$1" --json 2>/dev/null) || return 0
+  left=$(jq -r '[.. | objects | select((.ref? // "") | startswith("pane:")) | select(.surfaces | length > 0)] | first.ref // empty' <<<"$tree")
+  shell=$(jq -r '[.. | objects | select((.ref? // "") | startswith("pane:")) | select(.surfaces | length > 0)] | last.surfaces[-1].ref // empty' <<<"$tree")
+  [[ -n $left && -n $shell ]] || { log "fix_layout $1: unexpected tree"; return 0; }
+  "$CMUX" reorder-surface --surface "$shell" --index 0 --workspace "$1" --focus false >/dev/null 2>&1 || true
+  "$CMUX" focus-pane --pane "$left" --workspace "$1" >/dev/null 2>&1 || true
+}
+
 cmd_new() {
   local name="" base="" prompt="" launcher=0
   while (( $# )); do
@@ -292,7 +320,8 @@ cmd_new() {
       placement+=(--group-placement afterCurrent --group-reference "$CMUX_WORKSPACE_ID")
     fi
     ws=$("$CMUX" workspace create --name "$name" --cwd "$dir" --focus $focus \
-          "${placement[@]}" --command "$setup $agent") && ok=1
+          "${placement[@]}" --layout "$(workspace_layout "$dir" "$name" "$setup $agent" ${${focus:#false}:+shell-last})") && ok=1
+    if (( ok )) && [[ $focus == true ]]; then fix_layout "${${(M)ws##*workspace:<->}##* }"; fi
   fi
   if (( ! ok )); then
     if (( reuse )); then
