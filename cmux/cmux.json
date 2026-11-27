@@ -11,6 +11,14 @@
       "target": "newTabInCurrentPane",
       "icon": { "type": "symbol", "name": "arrow.triangle.branch" }
     },
+    // New worktree in any repo under ~/Projects (fzf picker); creates its group if needed.
+    "wt-pick": {
+      "type": "command",
+      "title": "New Worktree in Project…",
+      "command": "wt pick --launcher",
+      "target": "newTabInCurrentPane",
+      "icon": { "type": "symbol", "name": "folder.badge.plus" }
+    },
     // ⌘T: new Claude tab in the current workspace.
     "claude-tab": {
       "type": "agent",
@@ -50,6 +58,7 @@
       "action": "wt-new",
       "contextMenu": [
         { "action": "wt-new", "title": "New Worktree" },
+        { "action": "wt-pick", "title": "New Worktree in Project…" },
         { "type": "separator" },
         { "action": "cmux.newTerminal", "title": "New Terminal" }
       ]

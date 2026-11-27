@@ -30,6 +30,7 @@ Requires: cmux, git, zsh, and the `Brewfile`: `jq`, `gh` (detects squash-merged 
 | Do | How |
 |---|---|
 | New worktree workspace | **⌘N** anywhere in a repo, or `wt` / `wt <name>` |
+| New worktree in another repo (incl. one with no group yet) | Right-click `+` → **New Worktree in Project…**, or `wt pick [-q query]` from any terminal |
 | New worktree with a task | `wt -p "add PDF export to proposals"` (passed to `claude`) |
 | Branch from something else | `wt <name> -b origin/some-branch` |
 | New Claude tab in the same worktree | **⌘T** (tabs share the worktree, including gitignored `.context/`) |
@@ -42,7 +43,7 @@ Requires: cmux, git, zsh, and the `Brewfile`: `jq`, `gh` (detects squash-merged 
 | Browse files beside a session | `yazi` in a split. `s`/`S` search names/contents, `f` filters, `z`/`Z` jump. |
 | Something's off | `wt doctor`, then `~/.local/state/wt/wt.log` |
 
-⌘N outside a git repo opens a plain workspace, as before. Right-click the `+` button for a plain terminal inside a repo.
+⌘N outside a git repo opens a plain workspace, as before. `wt pick` lists repos up to two levels under `~/Projects` (`●` = already has a group). Change or add roots with `git config --global --add wt.projectRoot <dir>`. Right-click the `+` button for a plain terminal inside a repo.
 
 ## How it works
 

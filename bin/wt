@@ -22,6 +22,9 @@ Usage:
                        Create ~/worktrees/<repo>/<name> on branch <prefix>/<name>
                        and open it as a cmux workspace running Claude.
                        Name is auto-generated if omitted. -p passes an initial prompt.
+  wt pick [-q query] [name] [-b base] [-p prompt]
+                       Choose a repo under your project roots (fzf), then `wt new`
+                       there. Creates its sidebar group if it has none.
   wt rm [-f] <name>    Remove a worktree. Refuses while its workspace is open or
                        it has uncommitted changes; -f closes/discards anyway.
   wt rename <name>     (inside a worktree) Rename its branch and workspace title.
@@ -32,6 +35,8 @@ Usage:
 
 Config:
   WT_HOME                  worktree root (default ~/worktrees)
+  git config wt.projectRoot    dir(s) `wt pick` lists repos from (repeatable;
+                               default ~/Projects)
   WT_FOCUS=1|0             force/suppress focusing the new workspace (default: focus
                            only if you're looking at the workspace that ran wt)
   git config wt.branchPrefix   branch prefix (default $USER)
@@ -301,6 +306,52 @@ cmd_new() {
   return 0
 }
 
+# Main checkouts up to two levels under each project root (git config wt.projectRoot, repeatable;
+# default ~/Projects). A .git *directory* excludes linked worktrees.
+project_repos() {
+  local -a roots=(${(f)"$(git config --global --get-all wt.projectRoot 2>/dev/null)"})
+  (( $#roots )) || roots=(~/Projects)
+  local r d
+  for r in $roots; do
+    r=${~r}
+    for d in $r/*/.git(N/) $r/*/*/.git(N/); do print -r -- ${d:h}; done
+  done
+}
+
+# Pick a project, then `wt new` in it. For repos with no group yet, or when you're
+# nowhere near the repo. Extra args go to `wt new`.
+cmd_pick() {
+  local query="" launcher=0
+  local -a rest=()
+  while (( $# )); do
+    case $1 in
+      -q|--query) query=$2; shift 2 ;;
+      --launcher) launcher=1; rest+=($1); shift ;;
+      *)          rest+=($1); shift ;;
+    esac
+  done
+  local -a repos=(${(f)"$(project_repos)"})
+  (( $#repos )) || { (( launcher )) && close_launcher; die "no git repos under your project roots (git config --global --add wt.projectRoot <dir>)"; }
+
+  local pick=""
+  if command -v fzf >/dev/null; then
+    # Show ~/-relative paths; repos that already have a wt group are marked.
+    local -a groups=(${(f)"$("$CMUX" workspace-group list --json 2>/dev/null \
+      | jq -r '.. | objects | .external_id? // empty | select(startswith("wt:")) | .[3:]' 2>/dev/null)"})
+    local r
+    pick=$(for r in $repos; do
+             if (( ${groups[(Ie)$r]} )); then print -r -- "${r/#$HOME/~}  ●"; else print -r -- "${r/#$HOME/~}"; fi
+           done | fzf --prompt='project> ' --height=100% --reverse --select-1 --query="$query" \
+                      --header='New worktree in… (● = has a group)') || true
+    pick=${${pick%  ●}/#\~/$HOME}
+  else
+    local PS3="project> "
+    select pick in $repos; do break; done
+  fi
+  if [[ -z $pick ]]; then (( launcher )) && close_launcher; return 0; fi
+  cd "$pick" && cmd_new "${rest[@]}"
+}
+
 # Close the ⌘N launcher tab. --force because this script is still running in it.
 close_launcher() {
   [[ -n ${CMUX_SURFACE_ID:-} ]] && "$CMUX" close-surface --force --surface "$CMUX_SURFACE_ID" \
@@ -442,6 +493,7 @@ cmd_doctor() {
 
 case ${1:-} in
   new)            shift; cmd_new "$@" ;;
+  pick)           shift; cmd_pick "$@" ;;
   rm)             shift; cmd_rm "$@" ;;
   rename)         shift; cmd_rename "$@" ;;
   ls)             cmd_ls ;;
