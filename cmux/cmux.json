@@ -67,7 +67,17 @@
     "showNotificationMessage": false,
     "showLog": false,
     "showProgress": false,
-    "showPorts": false
+    "showPorts": false,
+    // Links open in the system browser, not a cmux browser tab (see "browser" below).
+    "openPullRequestLinksInCmuxBrowser": false,
+    "openPortLinksInCmuxBrowser": false
+  },
+
+  "browser": {
+    // Clicked links and `open https://…` from a terminal (lazygit's G, gh --web)
+    // go to the system browser.
+    "openTerminalLinksInCmuxBrowser": false,
+    "interceptTerminalOpenCommandInCmuxBrowser": false
   },
 
   "ui": {

@@ -19,7 +19,7 @@ git config --global wt.branchPrefix <you>
 | Repo file | Linked to | What it does |
 |---|---|---|
 | `bin/wt` | `~/.local/bin/wt` | The CLI. Must be on `PATH`. |
-| `cmux/cmux.json` | `~/.config/cmux/cmux.json` | ⌘N → new worktree, ⌘T → new Claude tab, plain terminal on ⌃⌥⌘T. Stable sidebar order (no reorder on notification) and one-line workspace rows. |
+| `cmux/cmux.json` | `~/.config/cmux/cmux.json` | ⌘N → new worktree, ⌘T → new Claude tab, plain terminal on ⌃⌥⌘T. Stable sidebar order (no reorder on notification) one-line workspace rows, and links opening in the system browser instead of a cmux tab. |
 | `cmux/automations.json` | `~/.cmuxterm/automations.json` | Runs `wt _on-close` on every `workspace.closed` event. |
 | `yazi/yazi.toml` | `~/.config/yazi/yazi.toml` | yazi file browser for a side split: no parent column, to save width. |
 | `lazygit/config.yml` | `~/Library/Application Support/lazygit/config.yml` | lazygit for a side split: `I` on a branch shows its PR status. |
