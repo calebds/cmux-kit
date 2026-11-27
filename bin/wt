@@ -453,33 +453,27 @@ cmd_on_close() {
 }
 
 # Called by the cmux automation rule on agent.hook.Stop. Claude Code titles its tab after
-# the task; copy the titles of the workspace's live Claude tabs into its sidebar
-# description, one line each. A description wt didn't write (set by hand or by an agent)
-# is left alone; LABEL_DIR/<workspace id> remembers what wt last wrote.
+# the task; copy the title of the tab whose turn just ended into the workspace's sidebar
+# description, so it follows the most recently used Claude tab. A tab with no topic yet
+# (default title, a path) leaves the label as it was. A description wt didn't write (set
+# by hand or by an agent) is left alone; LABEL_DIR/<workspace id> remembers what wt wrote.
 cmd_label() {
-  local ev=${CMUX_AUTOMATION_EVENT_JSON:-${CMUX_AUTOMATION_EVENT:-}} ws tree live desc cur mine=""
+  local ev=${CMUX_AUTOMATION_EVENT_JSON:-${CMUX_AUTOMATION_EVENT:-}} ws sf tree desc cur mine=""
   ws=$(print -r -- "$ev" | jq -r '.payload.workspace_id // .workspace_id // empty' 2>/dev/null)
-  ws=${ws:-${CMUX_WORKSPACE_ID:-}}
-  [[ -n $ws ]] || return 0
+  sf=$(print -r -- "$ev" | jq -r '.payload.surface_id // .surface_id // empty' 2>/dev/null)
+  ws=${ws:-${CMUX_WORKSPACE_ID:-}} sf=${sf:-${CMUX_SURFACE_ID:-}}
+  [[ -n $ws && -n $sf ]] || return 0
   tree=$("$CMUX" --json --id-format both tree --workspace "$ws" 2>/dev/null) || return 0
-  live=$("$CMUX" --json sessions list --agent claude --workspace "$ws" 2>/dev/null \
-    | jq -c '[.sessions[] | select(.stored_pid_exists) | .surface_id]') || return 0
-  # Tab order; skip titles that aren't a topic yet (defaults, paths) and duplicates.
-  desc=$(jq -r --argjson live "$live" '
-    [.windows[].workspaces[] | .. | objects
-     | select(.type? == "terminal" and (.id as $id | $live | index($id)))
-     | .title // "" | select(test("^(Terminal|claude|Claude Code)?$|^[~/…]") | not)
-     | sub("^[^[:alnum:]]+"; "")]
-    | reduce .[] as $t ([]; if index($t) then . else . + [$t] end) | join("\n")' <<<"$tree")
+  desc=$(jq -r --arg sf "${(U)sf}" '
+    first(.windows[].workspaces[] | .. | objects | select(.type? == "terminal" and .id == $sf)
+          | .title // "" | select(test("^(Terminal|claude|Claude Code)?$|^[~/…]") | not)
+          | sub("^[^[:alnum:]]+"; "")) // empty' <<<"$tree")
+  [[ -n $desc ]] || return 0
   cur=$(jq -r '.windows[].workspaces[0].description // ""' <<<"$tree")
   [[ -f $LABEL_DIR/$ws ]] && mine=$(<"$LABEL_DIR/$ws")
   [[ $desc == "$cur" ]] && return 0
   [[ -z $cur || $cur == "$mine" ]] || return 0
-  if [[ -n $desc ]]; then
-    "$CMUX" workspace-action --workspace "$ws" --action set-description --description "$desc" >/dev/null || return 0
-  else
-    "$CMUX" workspace-action --workspace "$ws" --action clear-description >/dev/null || return 0
-  fi
+  "$CMUX" workspace-action --workspace "$ws" --action set-description --description "$desc" >/dev/null || return 0
   mkdir -p "$LABEL_DIR"; print -rn -- "$desc" > "$LABEL_DIR/$ws"
 }
 

@@ -98,7 +98,7 @@ It waits 2s and does nothing if cmux isn't responding, so quitting cmux never tr
 
 ### Labels (what each workspace is doing)
 
-The star name stays the workspace's title. Under it, the sidebar shows a description with one line per live Claude tab: the title Claude Code gives its tab after the task (e.g. "Fix flaky auth test"). The `wt-label-on-stop` automation runs `wt _label` at the end of every Claude turn, in any cmux workspace, not just wt ones. It skips tabs that aren't Claude, titles that aren't a topic yet ("Terminal", paths), and duplicates. Uses no model calls.
+The star name stays the workspace's title. Under it, the sidebar shows a one-line description: the title Claude Code gave the most recently used Claude tab (the last one to finish a turn), e.g. "Fix flaky auth test". The `wt-label-on-stop` automation runs `wt _label` at the end of every Claude turn, in any cmux workspace, not just wt ones. A tab without a topic yet ("Terminal", a path) leaves the label unchanged. Uses no model calls.
 
 A description wt didn't write (set from the context menu, or by an agent with `cmux workspace-action --action set-description`) is left alone until it's cleared. `~/.local/state/wt/labels/<workspace id>` records what wt last wrote; `wt _on-close` deletes it.
 
