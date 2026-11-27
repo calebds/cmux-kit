@@ -430,9 +430,11 @@ cmd_doctor() {
   local link target
   for link target in \
       ~/.config/cmux/cmux.json      "$kit/cmux/cmux.json" \
-      ~/.cmuxterm/automations.json  "$kit/cmux/automations.json"; do
+      ~/.cmuxterm/automations.json  "$kit/cmux/automations.json" \
+      ~/.config/yazi/yazi.toml      "$kit/yazi/yazi.toml"; do
     check "${link/#$HOME/~} → repo" "[[ -L ${(q)link} && ${(q)link} -ef ${(q)target} ]]" "run install.sh (cmux may have replaced the link with a copy)"
   done
+  check "Brewfile deps installed"   'brew bundle check --no-upgrade --file ${(q)kit}/Brewfile' "run install.sh, or: brew bundle --file ${kit/#$HOME/~}/Brewfile"
   check "cleanup automation loaded" '"$CMUX" automation list | grep -q "wt-cleanup-on-close \[enabled\]"' "cmux automation reload"
   check "cmux config valid"         '"$CMUX" config validate'
   (( ok ))

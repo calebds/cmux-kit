@@ -14,15 +14,16 @@ git clone <this repo> ~/Projects/cmux-kit
 git config --global wt.branchPrefix <you>
 ```
 
-`install.sh` symlinks the files below into place (backing up anything already there), reloads cmux, and runs `wt doctor`. Re-run it any time; it's idempotent.
+`install.sh` installs the `Brewfile` dependencies with `brew bundle`, symlinks the files below into place (backing up anything already there), reloads cmux, and runs `wt doctor`. Re-run it any time; it's idempotent. On a new machine: install [Homebrew](https://brew.sh) and [cmux](https://cmux.com) first.
 
 | Repo file | Linked to | What it does |
 |---|---|---|
 | `bin/wt` | `~/.local/bin/wt` | The CLI. Must be on `PATH`. |
 | `cmux/cmux.json` | `~/.config/cmux/cmux.json` | ⌘N → new worktree, ⌘T → new Claude tab, plain terminal on ⌃⌥⌘T. Stable sidebar order (no reorder on notification) and one-line workspace rows. |
 | `cmux/automations.json` | `~/.cmuxterm/automations.json` | Runs `wt _on-close` on every `workspace.closed` event. |
+| `yazi/yazi.toml` | `~/.config/yazi/yazi.toml` | yazi file browser for a side split: no parent column, to save width. |
 
-Requires: cmux, git, `jq`, zsh. Optional: `gh` (detects squash-merged PRs during cleanup).
+Requires: cmux, git, zsh, and the `Brewfile`: `jq`, `gh` (detects squash-merged PRs during cleanup), and `yazi` with its preview/search helpers (`glow`, `bat`, `fd`, `ripgrep`, `fzf`, `zoxide`). Add new dependencies to the `Brewfile`, not just to this list.
 
 ## Daily use
 
@@ -38,6 +39,7 @@ Requires: cmux, git, `jq`, zsh. Optional: `gh` (detects squash-merged PRs during
 | Remove by hand | `wt rm <name>` (`-f` closes the workspace / discards changes) |
 | List | `wt ls` |
 | Group header is one of your tabs (old groups) | `wt regroup` |
+| Browse files beside a session | `yazi` in a split. `s`/`S` search names/contents, `f` filters, `z`/`Z` jump. |
 | Something's off | `wt doctor`, then `~/.local/state/wt/wt.log` |
 
 ⌘N outside a git repo opens a plain workspace, as before. Right-click the `+` button for a plain terminal inside a repo.
@@ -111,5 +113,7 @@ It waits 2s and does nothing if cmux isn't responding, so quitting cmux never tr
 bin/wt                   CLI
 cmux/cmux.json           cmux settings (actions, shortcuts, new-workspace button)
 cmux/automations.json    cmux event rules
-install.sh               symlink installer
+yazi/yazi.toml           yazi file browser config
+Brewfile                 Homebrew dependencies
+install.sh               brew bundle + symlink installer
 ```

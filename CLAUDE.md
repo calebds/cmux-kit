@@ -15,6 +15,9 @@ The user comes here with tooling concerns or ideas for cmux integrations (often 
 | `bin/wt` | `~/.local/bin/wt` |
 | `cmux/cmux.json` | `~/.config/cmux/cmux.json` |
 | `cmux/automations.json` | `~/.cmuxterm/automations.json` (runs `wt _on-close` on every workspace close) |
+| `yazi/yazi.toml` | `~/.config/yazi/yazi.toml` |
+
+The goal is a reproducible setup: a new machine should need only Homebrew, cmux, a clone, and `install.sh`. New tool dependencies go in `Brewfile`; new config files get a `link` line in `install.sh` and a check in `wt doctor`.
 
 Consequences:
 - Keep `~/Projects/cmux-kit` clean and on `main`. `cmux config set` writes through the symlink into it; commit those diffs promptly.

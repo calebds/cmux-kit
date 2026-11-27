@@ -1,0 +1,7 @@
+# yazi config, linked to ~/.config/yazi/yazi.toml by install.sh.
+# Defaults: https://github.com/sxyazi/yazi/tree/main/yazi-config/preset
+
+[mgr]
+# Column widths: [parent, current, preview]. 0 hides the parent column,
+# which in a narrow side split mostly just shows the worktree root.
+ratio = [0, 3, 4]

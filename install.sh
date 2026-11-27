@@ -22,9 +22,20 @@ link() {  # repo-relative source, destination
 }
 
 print "cmux-kit: installing from $kit"
+if command -v brew >/dev/null; then
+  if brew bundle check --no-upgrade --file "$kit/Brewfile" >/dev/null 2>&1; then
+    print "  ok      Brewfile dependencies"
+  else
+    print "  brew    installing Brewfile dependencies"
+    brew bundle install --no-upgrade --file "$kit/Brewfile"
+  fi
+else
+  print "  note    install Homebrew (https://brew.sh), then re-run to get the Brewfile dependencies"
+fi
 link bin/wt                  ~/.local/bin/wt
 link cmux/cmux.json          ~/.config/cmux/cmux.json
 link cmux/automations.json   ~/.cmuxterm/automations.json
+link yazi/yazi.toml          ~/.config/yazi/yazi.toml
 
 if [[ -z $(git config --global wt.branchPrefix 2>/dev/null) ]]; then
   print "  note    set your branch prefix: git config --global wt.branchPrefix <you>"
