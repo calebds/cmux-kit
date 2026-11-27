@@ -27,6 +27,24 @@
     }
   },
 
+  "app": {
+    // Keep sidebar order stable: don't bump workspaces (and their groups) to the top
+    // on notifications. Unread badges still show.
+    "reorderOnNotification": false
+  },
+
+  "sidebar": {
+    // One line per workspace: a single status icon (agent / unread / PR) before the
+    // title replaces the status rows, branch+directory line, and PR rows (details in
+    // the icon's tooltip).
+    "compactAgentStatus": true,
+    // The rest of what makes rows grow. The notification text alone is up to 12 lines.
+    "showNotificationMessage": false,
+    "showLog": false,
+    "showProgress": false,
+    "showPorts": false
+  },
+
   "ui": {
     "newWorkspace": {
       "action": "wt-new",

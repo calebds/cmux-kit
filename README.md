@@ -19,7 +19,7 @@ git config --global wt.branchPrefix <you>
 | Repo file | Linked to | What it does |
 |---|---|---|
 | `bin/wt` | `~/.local/bin/wt` | The CLI. Must be on `PATH`. |
-| `cmux/cmux.json` | `~/.config/cmux/cmux.json` | ⌘N → new worktree, ⌘T → new Claude tab, plain terminal on ⌃⌥⌘T. |
+| `cmux/cmux.json` | `~/.config/cmux/cmux.json` | ⌘N → new worktree, ⌘T → new Claude tab, plain terminal on ⌃⌥⌘T. Stable sidebar order (no reorder on notification) and one-line workspace rows. |
 | `cmux/automations.json` | `~/.cmuxterm/automations.json` | Runs `wt _on-close` on every `workspace.closed` event. |
 
 Requires: cmux, git, `jq`, zsh. Optional: `gh` (detects squash-merged PRs during cleanup).
@@ -51,6 +51,8 @@ Requires: cmux, git, `jq`, zsh. Optional: `gh` (detects squash-merged PRs during
 3. Copies gitignored `.env` / `.env.*` from the main checkout.
 4. Gets or creates the repo's sidebar group (keyed by external id `wt:<repo root>`, so it's idempotent). See [Groups](#groups).
 5. Opens a workspace in that group running `.wt/setup` (if any) then `claude`. It's placed after the current workspace only when that workspace is in the same group; cmux rejects a placement reference from another group.
+
+The new workspace takes focus only if you're looking at the workspace that ran `wt` (⌘N, or `wt` typed yourself). An agent running `wt -p …` in a background workspace doesn't pull you out of the one you're in. `WT_FOCUS=1`/`0` overrides.
 
 If the workspace can't be opened, the new worktree (and its branch, if new) is rolled back. `wt <name>` for a worktree that already exists reattaches to it: it focuses its workspace if one is open, otherwise opens one.
 

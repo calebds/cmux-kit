@@ -32,6 +32,8 @@ Usage:
 
 Config:
   WT_HOME                  worktree root (default ~/worktrees)
+  WT_FOCUS=1|0             force/suppress focusing the new workspace (default: focus
+                           only if you're looking at the workspace that ran wt)
   git config wt.branchPrefix   branch prefix (default $USER)
   <repo>/.wt/setup         optional executable run in a new worktree before Claude
                            starts; env WT_ROOT_PATH, WT_NAME, WT_PATH
@@ -68,6 +70,17 @@ STARS=(
 log()    { print -r -- "$(date '+%F %T') $*" >> "$LOG"; }
 die()    { print -u2 -r -- "wt: $*"; return 1; }
 notify() { "$CMUX" notify --title "$1" --body "$2" >/dev/null 2>&1 || true; }
+
+# Should a workspace wt opens take focus? Only if the user is looking at the workspace
+# that ran wt (⌘N, or typing `wt` yourself). An agent running `wt -p ...` in a background
+# workspace shouldn't yank you out of the one you're in. WT_FOCUS=1/0 overrides.
+should_focus() {
+  [[ -n ${WT_FOCUS:-} ]] && { [[ $WT_FOCUS == 1 ]]; return; }
+  [[ -z ${CMUX_WORKSPACE_ID:-} ]] && return 0   # run outside cmux: nothing to steal from
+  local id
+  id=$("$CMUX" identify --json 2>/dev/null) || return 0
+  jq -e '.caller.workspace_ref == .focused.workspace_ref' <<<"$id" >/dev/null
+}
 
 # Main checkout for the repo containing $1 (works from inside any of its worktrees).
 repo_root() {
@@ -222,7 +235,7 @@ cmd_new() {
     [[ $cur == $branch ]] || die "$dir is on ${cur:-a detached HEAD}, not $branch"
     open=$(workspaces_in "$dir" | head -1)
     if [[ -n $open ]]; then
-      "$CMUX" workspace select "$open" >/dev/null
+      if should_focus; then "$CMUX" workspace select "$open" >/dev/null; fi
       [[ -n $prompt ]] && print -u2 -r -- "wt: $name is already open; -p ignored"
       print -r -- "wt: $name already open → $dir"
       (( launcher )) && close_launcher
@@ -258,7 +271,9 @@ cmd_new() {
   local agent="claude"
   [[ -n $prompt ]] && agent="claude ${(q)prompt}"
 
-  local g="" ws="" ok=0
+  local g="" ws="" ok=0 focus=false
+  # Decide before creating anything: the new workspace changes what's focused.
+  if (( launcher )) || should_focus; then focus=true; fi
   if g=$(ensure_group "$root"); then
     local -a placement=(--group "$(jq -r .ref <<<"$g")")
     # A placement reference must be in the target group; wt is often run from another one.
@@ -266,7 +281,7 @@ cmd_new() {
          '.member_workspace_ids // [] | map(ascii_upcase) | index($w)' <<<"$g" >/dev/null; then
       placement+=(--group-placement afterCurrent --group-reference "$CMUX_WORKSPACE_ID")
     fi
-    ws=$("$CMUX" workspace create --name "$name" --cwd "$dir" --focus true \
+    ws=$("$CMUX" workspace create --name "$name" --cwd "$dir" --focus $focus \
           "${placement[@]}" --command "$setup $agent") && ok=1
   fi
   if (( ! ok )); then
