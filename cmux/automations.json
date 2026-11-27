@@ -8,6 +8,14 @@
       "then": [
         { "action": "run", "command": "$HOME/.local/bin/wt _on-close", "timeout_seconds": 120 }
       ]
+    },
+    {
+      "id": "wt-label-on-stop",
+      "when": { "event": "agent.hook.Stop" },
+      "rate_limit": { "interval_seconds": 1, "maximum": 20 },
+      "then": [
+        { "action": "run", "command": "$HOME/.local/bin/wt _label", "timeout_seconds": 20 }
+      ]
     }
   ]
 }

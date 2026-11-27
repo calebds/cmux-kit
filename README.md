@@ -20,7 +20,7 @@ git config --global wt.branchPrefix <you>
 |---|---|---|
 | `bin/wt` | `~/.local/bin/wt` | The CLI. Must be on `PATH`. |
 | `cmux/cmux.json` | `~/.config/cmux/cmux.json` | ⌘N → new worktree, ⌘T → new Claude tab, plain terminal on ⌃⌥⌘T. Stable sidebar order (no reorder on notification) one-line workspace rows, and links opening in the system browser instead of a cmux tab. |
-| `cmux/automations.json` | `~/.cmuxterm/automations.json` | Runs `wt _on-close` on every `workspace.closed` event. |
+| `cmux/automations.json` | `~/.cmuxterm/automations.json` | Runs `wt _on-close` on every `workspace.closed` event, and `wt _label` whenever a Claude turn ends (`agent.hook.Stop`). |
 | `yazi/yazi.toml` | `~/.config/yazi/yazi.toml` | yazi file browser for a side split: no parent column, to save width. |
 | `lazygit/config.yml` | `~/Library/Application Support/lazygit/config.yml` | lazygit for a side split: `I` on a branch shows its PR status. |
 
@@ -95,6 +95,14 @@ The automation rule passes the closed workspace's event (which includes its `cwd
 | Clean, branch has unmerged commits | Worktree removed, branch kept; notification. |
 
 It waits 2s and does nothing if cmux isn't responding, so quitting cmux never triggers cleanup (verified: quit + relaunch keeps workspaces and sessions). Worktrees outside `~/worktrees` (e.g. old Conductor ones) are never touched.
+
+### Labels (what each workspace is doing)
+
+The star name stays the workspace's title. Under it, the sidebar shows a description with one line per live Claude tab: the title Claude Code gives its tab after the task (e.g. "Fix flaky auth test"). The `wt-label-on-stop` automation runs `wt _label` at the end of every Claude turn, in any cmux workspace, not just wt ones. It skips tabs that aren't Claude, titles that aren't a topic yet ("Terminal", paths), and duplicates. Uses no model calls.
+
+A description wt didn't write (set from the context menu, or by an agent with `cmux workspace-action --action set-description`) is left alone until it's cleared. `~/.local/state/wt/labels/<workspace id>` records what wt last wrote; `wt _on-close` deletes it.
+
+Claude Code titles a tab once, early, so the label is the opening topic, not the current step.
 
 ## Configuration
 
