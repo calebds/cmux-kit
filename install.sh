@@ -36,6 +36,7 @@ link bin/wt                  ~/.local/bin/wt
 link cmux/cmux.json          ~/.config/cmux/cmux.json
 link cmux/automations.json   ~/.cmuxterm/automations.json
 link yazi/yazi.toml          ~/.config/yazi/yazi.toml
+link lazygit/config.yml      ~/Library/Application\ Support/lazygit/config.yml
 
 if [[ -z $(git config --global wt.branchPrefix 2>/dev/null) ]]; then
   print "  note    set your branch prefix: git config --global wt.branchPrefix <you>"

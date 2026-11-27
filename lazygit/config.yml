@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jesseduffield/lazygit/master/schema/config.json
+# lazygit for a side split (cmux: ctrl+opt+cmd+g). Linked to
+# ~/Library/Application Support/lazygit/config.yml by install.sh.
+#
+# Built in, no config needed: the branches panel marks each branch's PR with an icon
+# colored by state (and by CI checks while open), lists stacked branches in stack
+# order, and G opens the branch's PR in the browser.
+
+customCommands:
+  # I on a branch: PR summary (state, reviews, merge state, checks) in a popup.
+  - key: I
+    context: localBranches
+    description: Pull request status
+    command: wt pr {{.SelectedLocalBranch.Name | quote}}
+    output: popup
+    outputTitle: "PR · {{.SelectedLocalBranch.Name}}"
+    loadingText: Fetching pull request…

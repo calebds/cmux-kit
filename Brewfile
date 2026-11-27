@@ -5,7 +5,10 @@
 brew "jq"        # JSON from the cmux CLI (macOS 15+ also ships /usr/bin/jq)
 brew "gh"        # detects squash-merged PRs during cleanup
 
-# yazi file browser, for a side split
+# lazygit, for a side split (ctrl+opt+cmd+g); its PR popup uses gh
+brew "lazygit"
+
+# yazi file browser, for a side split (ctrl+opt+cmd+y)
 brew "yazi"
 brew "glow"      # Markdown rendering
 brew "bat"       # syntax-highlighted previews

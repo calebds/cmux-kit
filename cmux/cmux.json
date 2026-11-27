@@ -19,6 +19,23 @@
       "target": "newTabInCurrentPane",
       "icon": { "type": "symbol", "name": "folder.badge.plus" }
     },
+    // Side tools, opened in a split right of the current pane, in its directory.
+    "lazygit-split": {
+      "type": "command",
+      "title": "lazygit (split)",
+      "command": "wt side --launcher lazygit",
+      "target": "newTabInCurrentPane",
+      "shortcut": "ctrl+opt+cmd+g",
+      "icon": { "type": "symbol", "name": "point.3.connected.trianglepath.dotted" }
+    },
+    "yazi-split": {
+      "type": "command",
+      "title": "yazi (split)",
+      "command": "wt side --launcher yazi",
+      "target": "newTabInCurrentPane",
+      "shortcut": "ctrl+opt+cmd+y",
+      "icon": { "type": "symbol", "name": "folder" }
+    },
     // ⌘T: new Claude tab in the current workspace.
     "claude-tab": {
       "type": "agent",

@@ -25,6 +25,8 @@ Usage:
   wt pick [-q query] [name] [-b base] [-p prompt]
                        Choose a repo under your project roots (fzf), then `wt new`
                        there. Creates its sidebar group if it has none.
+  wt side <cmd> [args] Open a tool (lazygit, yazi) in a split right of the current pane.
+  wt pr [branch|number] Pull request summary: state, reviews, merge state, checks.
   wt rm [-f] <name>    Remove a worktree. Refuses while its workspace is open or
                        it has uncommitted changes; -f closes/discards anyway.
   wt rename <name>     (inside a worktree) Rename its branch and workspace title.
@@ -209,7 +211,10 @@ cmd_new() {
       --launcher)  launcher=1; shift ;;   # invoked by the ⌘N action in a throwaway tab
       -h|--help)   usage; return ;;
       -*)          die "unknown option $1" ;;
-      *)           name=$1; shift ;;
+      *)           # A second word is a typo'd or unknown subcommand (`wt foo bar`),
+                   # not a reason to create a worktree named bar.
+                   [[ -z $name ]] || die "unexpected argument '$1' (unknown subcommand '$name'?)"
+                   name=$1; shift ;;
     esac
   done
 
@@ -465,6 +470,59 @@ cmd_rename() {
   print -r -- "wt: branch $old → $prefix/$1 (directory unchanged: $top)"
 }
 
+# Open a tool (lazygit, yazi, …) in a split to the right of the current pane, in this
+# directory. Bound to cmux actions, which can only run in a new tab, so with --launcher
+# the split is made from that throwaway tab's pane and the tab then closes.
+cmd_side() {
+  local launcher=0
+  [[ ${1:-} == --launcher ]] && { launcher=1; shift; }
+  (( $# )) || die "usage: wt side <command> [args]"
+  [[ -n ${CMUX_WORKSPACE_ID:-} ]] || die "not in a cmux terminal"
+  command -v "$1" >/dev/null || { (( launcher )) && close_launcher; die "$1 not installed (run install.sh)"; }
+  # exec: quitting the tool closes the split instead of leaving a shell behind.
+  "$CMUX" new-split right --focus true --command "cd ${(q)PWD} && exec ${(j: :)${(q)@}}" >/dev/null
+  (( launcher )) && close_launcher
+  return 0
+}
+
+# Summary of a branch's pull request: state, reviews, mergeability, checks.
+# Used by lazygit's `I` on a branch; works on its own in any checkout.
+cmd_pr() {
+  command -v gh >/dev/null || die "gh not installed"
+  local json
+  if ! json=$(gh pr view "$@" --json number,title,state,isDraft,url,baseRefName,headRefName,reviewDecision,mergeStateStatus,reviewRequests,reviews,statusCheckRollup,additions,deletions 2>&1); then
+    print -r -- "${json:-no pull request found}"
+    return 0   # a branch without a PR isn't an error worth a red popup
+  fi
+  jq -r '
+    def lc: ascii_downcase | gsub("_"; " ");
+    def check:
+      if .__typename == "StatusContext" then
+        {n: .context, r: (.state | if . == "SUCCESS" then "pass" elif . == "PENDING" or . == "EXPECTED" then "pending" else "fail" end)}
+      else
+        {n: .name, r: (if .status != "COMPLETED" then "pending"
+                       elif (.conclusion | IN("SUCCESS", "NEUTRAL", "SKIPPED")) then "pass" else "fail" end)}
+      end;
+    ([.statusCheckRollup[]? | check] | group_by(.n) | map(last)) as $checks
+    | ([.reviews[]? | {a: .author.login, s: .state}] | map(select(.s != "COMMENTED" and .s != "PENDING"))
+       | group_by(.a) | map(last)) as $reviews
+    | [.reviewRequests[]? | .login // .name // .slug] as $requested
+    | "#\(.number)  \(.title)",
+      "\(if .isDraft then "DRAFT" else .state end) · \(.baseRefName) ← \(.headRefName) · +\(.additions) −\(.deletions)",
+      "",
+      "Review:  \(if (.reviewDecision // "") == "" then "—" else (.reviewDecision | lc) end)",
+      ($reviews[] | "  \(if .s == "APPROVED" then "✓" elif .s == "CHANGES_REQUESTED" then "✗" else "·" end) \(.a) (\(.s | lc))"),
+      ($requested[] | "  … \(.) (requested)"),
+      (if .state == "OPEN" then "Merge:   \(.mergeStateStatus | lc | sub("dirty"; "conflicts"))" else empty end),
+      (if ($checks | length) == 0 then "Checks:  none"
+       else "Checks:  \([$checks[] | select(.r == "pass")] | length) passed, \([$checks[] | select(.r == "fail")] | length) failed, \([$checks[] | select(.r == "pending")] | length) pending" end),
+      ($checks[] | select(.r == "fail") | "  ✗ \(.n)"),
+      ($checks[] | select(.r == "pending") | "  … \(.n)"),
+      "",
+      .url
+  ' <<<"$json"
+}
+
 cmd_ls() {
   local root; root=$(repo_root) || die "not in a git repo"
   git -C "$root" worktree list | grep -F -- "$WT_HOME/" || print "no wt worktrees for ${root:t}"
@@ -482,7 +540,8 @@ cmd_doctor() {
   for link target in \
       ~/.config/cmux/cmux.json      "$kit/cmux/cmux.json" \
       ~/.cmuxterm/automations.json  "$kit/cmux/automations.json" \
-      ~/.config/yazi/yazi.toml      "$kit/yazi/yazi.toml"; do
+      ~/.config/yazi/yazi.toml      "$kit/yazi/yazi.toml" \
+      ~/Library/Application\ Support/lazygit/config.yml "$kit/lazygit/config.yml"; do
     check "${link/#$HOME/~} → repo" "[[ -L ${(q)link} && ${(q)link} -ef ${(q)target} ]]" "run install.sh (cmux may have replaced the link with a copy)"
   done
   check "Brewfile deps installed"   'brew bundle check --no-upgrade --file ${(q)kit}/Brewfile' "run install.sh, or: brew bundle --file ${kit/#$HOME/~}/Brewfile"
@@ -494,6 +553,8 @@ cmd_doctor() {
 case ${1:-} in
   new)            shift; cmd_new "$@" ;;
   pick)           shift; cmd_pick "$@" ;;
+  side)           shift; cmd_side "$@" ;;
+  pr)             shift; cmd_pr "$@" ;;
   rm)             shift; cmd_rm "$@" ;;
   rename)         shift; cmd_rename "$@" ;;
   ls)             cmd_ls ;;

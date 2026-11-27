@@ -22,8 +22,9 @@ git config --global wt.branchPrefix <you>
 | `cmux/cmux.json` | `~/.config/cmux/cmux.json` | ⌘N → new worktree, ⌘T → new Claude tab, plain terminal on ⌃⌥⌘T. Stable sidebar order (no reorder on notification) and one-line workspace rows. |
 | `cmux/automations.json` | `~/.cmuxterm/automations.json` | Runs `wt _on-close` on every `workspace.closed` event. |
 | `yazi/yazi.toml` | `~/.config/yazi/yazi.toml` | yazi file browser for a side split: no parent column, to save width. |
+| `lazygit/config.yml` | `~/Library/Application Support/lazygit/config.yml` | lazygit for a side split: `I` on a branch shows its PR status. |
 
-Requires: cmux, git, zsh, and the `Brewfile`: `jq`, `gh` (detects squash-merged PRs during cleanup), and `yazi` with its preview/search helpers (`glow`, `bat`, `fd`, `ripgrep`, `fzf`, `zoxide`). Add new dependencies to the `Brewfile`, not just to this list.
+Requires: cmux, git, zsh, and the `Brewfile`: `jq`, `gh` (detects squash-merged PRs during cleanup; PR status), `lazygit`, and `yazi` with its preview/search helpers (`glow`, `bat`, `fd`, `ripgrep`, `fzf`, `zoxide`). Add new dependencies to the `Brewfile`, not just to this list.
 
 ## Daily use
 
@@ -40,7 +41,9 @@ Requires: cmux, git, zsh, and the `Brewfile`: `jq`, `gh` (detects squash-merged 
 | Remove by hand | `wt rm <name>` (`-f` closes the workspace / discards changes) |
 | List | `wt ls` |
 | Group header is one of your tabs (old groups) | `wt regroup` |
-| Browse files beside a session | `yazi` in a split. `s`/`S` search names/contents, `f` filters, `z`/`Z` jump. |
+| Browse files beside a session | **⌃⌥⌘Y**: yazi in a split. `s`/`S` search names/contents, `f` filters, `z`/`Z` jump. |
+| Branches, stack, and PRs beside a session | **⌃⌥⌘G**: lazygit in a split. Branches show a PR icon colored by state/CI; `I` on a branch pops up its PR status, `G` opens the PR. `q` closes the split. |
+| PR status from the shell | `wt pr [branch\|number]`: state, reviews, merge state, failing/pending checks |
 | Something's off | `wt doctor`, then `~/.local/state/wt/wt.log` |
 
 ⌘N outside a git repo opens a plain workspace, as before. `wt pick` lists repos up to two levels under `~/Projects` (`●` = already has a group). Change or add roots with `git config --global --add wt.projectRoot <dir>`. Right-click the `+` button for a plain terminal inside a repo.
@@ -115,6 +118,7 @@ bin/wt                   CLI
 cmux/cmux.json           cmux settings (actions, shortcuts, new-workspace button)
 cmux/automations.json    cmux event rules
 yazi/yazi.toml           yazi file browser config
+lazygit/config.yml       lazygit config (PR status popup)
 Brewfile                 Homebrew dependencies
 install.sh               brew bundle + symlink installer
 ```
