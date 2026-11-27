@@ -11,5 +11,5 @@ brew "glow"      # Markdown rendering
 brew "bat"       # syntax-highlighted previews
 brew "fd"        # `s`: search file names
 brew "ripgrep"   # `S`: search file contents
-brew "fzf"       # `z`: fuzzy jump
+brew "fzf"       # `wt pick` project picker; yazi `z`: fuzzy jump
 brew "zoxide"    # `Z`: jump to frequent directories
