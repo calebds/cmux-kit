@@ -24,6 +24,12 @@ git config --global wt.branchPrefix <you>
 | `yazi/yazi.toml` | `~/.config/yazi/yazi.toml` | yazi file browser for a side split: no parent column, to save width. |
 | `lazygit/config.yml` | `~/Library/Application Support/lazygit/config.yml` | lazygit for a side split: `I` on a branch shows its PR status. |
 
+Claude Code settings are a **snapshot**, not a link, since Claude Code rewrites its own settings file:
+
+| Repo file | Copied to | What it does |
+|---|---|---|
+| `claude/settings.json` | `~/.claude/settings.json` | Fullscreen renderer with focus view (`Ctrl+O` for the full transcript, `/diff` for diffs). `install.sh` copies it only if the file doesn't exist; `wt doctor` notes when the live file drifts from it. To keep a new preference: `cp ~/.claude/settings.json ~/Projects/cmux-kit/claude/settings.json` and commit. |
+
 Requires: cmux, git, zsh, and the `Brewfile`: `jq`, `gh` (detects squash-merged PRs during cleanup; PR status), `lazygit`, and `yazi` with its preview/search helpers (`glow`, `bat`, `fd`, `ripgrep`, `fzf`, `zoxide`). Add new dependencies to the `Brewfile`, not just to this list.
 
 ## Daily use
@@ -129,6 +135,7 @@ cmux/cmux.json           cmux settings (actions, shortcuts, new-workspace button
 cmux/automations.json    cmux event rules
 yazi/yazi.toml           yazi file browser config
 lazygit/config.yml       lazygit config (PR status popup)
+claude/settings.json     Claude Code settings snapshot (copied, not linked)
 Brewfile                 Homebrew dependencies
-install.sh               brew bundle + symlink installer
+install.sh               brew bundle + symlink installer (+ seeds the Claude snapshot)
 ```

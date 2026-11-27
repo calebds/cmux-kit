@@ -34,7 +34,8 @@ Usage:
   wt ls                List wt worktrees for the current repo.
   wt regroup           Rebuild the repo's sidebar group around a cmux-generated
                        header, turning a workspace used as the header back into a row.
-  wt doctor            Check cmux, config links, and the cleanup automation.
+  wt doctor            Check cmux, config links, and the cleanup automation; note
+                       drift between ~/.claude/settings.json and its repo snapshot.
 
 Config:
   WT_HOME                  worktree root (default ~/worktrees)
@@ -604,6 +605,9 @@ cmd_doctor() {
   check "cleanup automation loaded" '"$CMUX" automation list | grep -q "wt-cleanup-on-close \[enabled\]"' "cmux automation reload"
   check "label automation loaded"   '"$CMUX" automation list | grep -q "wt-label-on-stop \[enabled\]"'    "cmux automation reload"
   check "cmux config valid"         '"$CMUX" config validate'
+  if ! cmp -s ~/.claude/settings.json "$kit/claude/settings.json"; then
+    print "  note  ~/.claude/settings.json differs from the repo snapshot — to keep it: cp ~/.claude/settings.json ${kit/#$HOME/~}/claude/settings.json"
+  fi
   (( ok ))
 }
 
