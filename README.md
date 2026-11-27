@@ -2,7 +2,7 @@
 
 Personal tooling that turns [cmux](https://cmux.com) into a worktree-per-task workspace manager for running many parallel agent sessions in one codebase:
 
-- **Project = repo** → one collapsible cmux workspace group per repo, anchored on the main checkout.
+- **Project = repo** → one collapsible cmux workspace group per repo. The header is a cmux-generated terminal at the main checkout, never one of your workspaces.
 - **Workspace = git worktree** → each idea gets its own directory, branch, and cmux workspace running Claude.
 - **⌘N** creates one; **closing it** cleans it up.
 
@@ -37,6 +37,7 @@ Requires: cmux, git, `jq`, zsh. Optional: `gh` (detects squash-merged PRs during
 | Done with it | Close the workspace. Cleanup runs automatically. |
 | Remove by hand | `wt rm <name>` (`-f` closes the workspace / discards changes) |
 | List | `wt ls` |
+| Group header is one of your tabs (old groups) | `wt regroup` |
 | Something's off | `wt doctor`, then `~/.local/state/wt/wt.log` |
 
 ⌘N outside a git repo opens a plain workspace, as before. Right-click the `+` button for a plain terminal inside a repo.
@@ -48,8 +49,18 @@ Requires: cmux, git, `jq`, zsh. Optional: `gh` (detects squash-merged PRs during
 1. Resolves the repo's main checkout (works from inside any of its worktrees).
 2. Picks a free city name if none given, and creates `~/worktrees/<repo>/<name>` on branch `<prefix>/<name>` from `origin/HEAD` (`--no-track`, so a bare `git pull` doesn't pull main into it).
 3. Copies gitignored `.env` / `.env.*` from the main checkout.
-4. Gets or creates the repo's sidebar group (keyed by external id `wt:<repo root>`, so it's idempotent), anchoring a new group on a workspace already open at the main checkout.
-5. Opens a workspace in that group running `.wt/setup` (if any) then `claude`.
+4. Gets or creates the repo's sidebar group (keyed by external id `wt:<repo root>`, so it's idempotent). See [Groups](#groups).
+5. Opens a workspace in that group running `.wt/setup` (if any) then `claude`. It's placed after the current workspace only when that workspace is in the same group; cmux rejects a placement reference from another group.
+
+If the workspace can't be opened, the new worktree (and its branch, if new) is rolled back. `wt <name>` for a worktree that already exists reattaches to it: it focuses its workspace if one is open, otherwise opens one.
+
+### Groups
+
+In cmux a group's *anchor* workspace has no row of its own: it is drawn as the group header. If wt anchored a group on an existing workspace, that workspace's title would disappear into the header. So wt creates groups without `--from`, and cmux generates the anchor: a terminal at the main checkout, titled with the repo name (`anchor_workspace_is_generated` in `workspace-group list --json`). Clicking the header opens that terminal. Every worktree is a normal named row.
+
+- When the last worktree workspace closes, cmux removes the group and its generated anchor; the next `wt` recreates them.
+- Closing the header itself makes cmux promote the next member to header. `wt _on-close` (and the next `wt new`) repairs that: it ungroups, creates a fresh generated anchor under the same external id, and re-adds the members in order.
+- Groups from before this change, whose header is one of your own workspaces, are left alone with a warning. `wt regroup` rebuilds them the same way, turning the old header back into a row.
 
 ⌘N works through a `command` action that runs `wt new --launcher` in a throwaway tab of the current workspace (so it inherits the right cwd), which closes itself afterwards.
 
@@ -64,7 +75,7 @@ npm install
 
 ### Cleaning up (on workspace close)
 
-The automation rule passes the closed workspace's event (which includes its `cwd`) to `wt _on-close`. For a directory under `~/worktrees`:
+The automation rule passes the closed workspace's event (which includes its `cwd`) to `wt _on-close`. It first repairs any wt group whose header was promoted (see [Groups](#groups)), then, for a directory under `~/worktrees`:
 
 | State | Result |
 |---|---|

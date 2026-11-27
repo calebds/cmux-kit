@@ -26,6 +26,8 @@ Usage:
                        it has uncommitted changes; -f closes/discards anyway.
   wt rename <name>     (inside a worktree) Rename its branch and workspace title.
   wt ls                List wt worktrees for the current repo.
+  wt regroup           Rebuild the repo's sidebar group around a cmux-generated
+                       header, turning a workspace used as the header back into a row.
   wt doctor            Check cmux, config links, and the cleanup automation.
 
 Config:
@@ -111,21 +113,67 @@ workspaces_in() {  # ids of open workspaces whose cwd is $1 or below
   all_workspaces | jq -r --arg d "$1" 'select(.cwd == $d or (.cwd | startswith($d + "/"))) | .id'
 }
 
-# Get or create the sidebar group for a repo; prints its ref.
-# Groups are keyed by external id so repeated calls find the same group.
+# Sidebar groups. cmux draws a group's anchor workspace AS the group header, so the
+# anchor must never be one of the user's workspaces (its title would vanish). wt groups
+# use a cmux-generated anchor: a terminal at the repo root, titled with the repo name.
+# Groups are keyed by external id "wt:<repo root>" so repeated calls find the same group.
+
+# One group as compact JSON (refs and UUIDs), or nothing.
+group_json() {
+  "$CMUX" workspace-group list --json --id-format both 2>/dev/null \
+    | jq -c --arg k "$1" '.groups[] | select(.external_id == $k)' | head -1
+}
+
+# True if the group's anchor is a wt worktree workspace. That only happens when cmux
+# promoted a member after the generated anchor was closed.
+anchor_is_worktree() {
+  local a cwd
+  a=$(jq -r '.anchor_workspace_id // empty' <<<"$1")
+  cwd=$(all_workspaces | jq -r --arg a "$a" 'select(.id == $a) | .cwd' | head -1)
+  [[ $cwd == $WT_HOME/* ]]
+}
+
+# Rebuild a group around a fresh generated anchor; every old member, including the old
+# anchor, comes back as a normal row in its original order.
+regroup() {
+  local g=$1 old key name m new
+  old=$(jq -r .ref <<<"$g"); key=$(jq -r .external_id <<<"$g"); name=$(jq -r .name <<<"$g")
+  local -a members=(${(f)"$(jq -r '.member_workspace_refs[]' <<<"$g")"})
+  "$CMUX" workspace-group ungroup "$old" >/dev/null
+  new=$("$CMUX" workspace-group create --name "$name" --cwd "${key#wt:}" --external-id "$key" --json \
+    | jq -r '.group.ref // .ref')
+  for m in $members; do "$CMUX" workspace-group add --group "$new" --workspace "$m" >/dev/null; done
+  log "regroup $key $old → $new (${#members} members)"
+}
+
+# Repair every wt group whose header is a promoted worktree workspace.
+repair_promoted() {
+  local g
+  for g in ${(f)"$("$CMUX" workspace-group list --json --id-format both 2>/dev/null \
+      | jq -c '.groups[] | select((.external_id // "") | startswith("wt:"))
+                         | select(.anchor_workspace_is_generated != true)')"}; do
+    anchor_is_worktree "$g" && regroup "$g"
+  done
+  return 0
+}
+
+# Get or create the sidebar group for a repo; prints its group JSON.
 ensure_group() {
-  local root=$1 key="wt:$1" name=${1:t} gid anchor
-  gid=$("$CMUX" workspace-group list --json 2>/dev/null \
-    | jq -r --arg k "$key" '.groups[] | select(.external_id == $k) | .ref' | head -1)
-  if [[ -z $gid ]]; then
-    # Anchor the group on a workspace already open at the main checkout, if any.
-    anchor=$(all_workspaces | jq -r --arg r "$root" 'select(.cwd == $r) | .id' | head -1)
-    local -a src=(--cwd "$root")
-    [[ -n $anchor ]] && src=(--from "$anchor")
-    gid=$("$CMUX" workspace-group create --name "$name" "${src[@]}" --external-id "$key" --json \
-      | jq -r '.group.ref // .ref')
+  local root=$1 key="wt:$1" g
+  g=$(group_json "$key")
+  if [[ -z $g ]]; then
+    # No --from: cmux generates the anchor, so no existing workspace becomes the header.
+    "$CMUX" workspace-group create --name "${root:t}" --cwd "$root" --external-id "$key" >/dev/null
+    g=$(group_json "$key")
+  elif [[ $(jq -r .anchor_workspace_is_generated <<<"$g") != true ]]; then
+    if anchor_is_worktree "$g"; then
+      regroup "$g"; g=$(group_json "$key")
+    else
+      print -u2 -r -- "wt: the ${root:t} group header is one of your own workspaces (legacy anchor); run 'wt regroup' to fix"
+    fi
   fi
-  print -r -- "$gid"
+  [[ -n $g ]] || die "could not create a sidebar group for ${root:t}"
+  print -r -- "$g"
 }
 
 cmd_new() {
@@ -157,20 +205,42 @@ cmd_new() {
   [[ -z $base ]] && base=$(default_base "$root")
   local dir="$repo_dir/$name" branch="$prefix/$name"
 
-  print -r -- "wt: creating $name from $base"
-  git -C "$root" fetch -q origin 2>/dev/null || true
-  if git -C "$root" show-ref -q --verify "refs/heads/$branch"; then
-    git -C "$root" worktree add -q "$dir" "$branch"
+  # An existing worktree (e.g. a retry after a failed workspace create) is reattached.
+  local reuse=0 new_branch=0
+  if [[ -e $dir ]]; then
+    local top cur open
+    top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || true
+    [[ -n $top && $top -ef $dir && $(repo_root "$dir") == $root ]] \
+      || die "$dir exists but is not a worktree of ${root:t}"
+    cur=$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null) || true
+    [[ $cur == $branch ]] || die "$dir is on ${cur:-a detached HEAD}, not $branch"
+    open=$(workspaces_in "$dir" | head -1)
+    if [[ -n $open ]]; then
+      "$CMUX" workspace select "$open" >/dev/null
+      [[ -n $prompt ]] && print -u2 -r -- "wt: $name is already open; -p ignored"
+      print -r -- "wt: $name already open → $dir"
+      (( launcher )) && close_launcher
+      return 0
+    fi
+    reuse=1
+    print -r -- "wt: reopening existing worktree $name"
   else
-    # --no-track: otherwise the branch tracks the base, and a bare `git pull` pulls main.
-    git -C "$root" worktree add -q --no-track -b "$branch" "$dir" "$base"
-  fi
+    print -r -- "wt: creating $name from $base"
+    git -C "$root" fetch -q origin 2>/dev/null || true
+    if git -C "$root" show-ref -q --verify "refs/heads/$branch"; then
+      git -C "$root" worktree add -q "$dir" "$branch"
+    else
+      # --no-track: otherwise the branch tracks the base, and a bare `git pull` pulls main.
+      git -C "$root" worktree add -q --no-track -b "$branch" "$dir" "$base"
+      new_branch=1
+    fi
 
-  # Ignored env files don't come with a worktree; copy the main checkout's.
-  local f
-  for f in "$root"/.env(N) "$root"/.env.*(N); do
-    [[ -f $f ]] && git -C "$root" check-ignore -q "$f" && cp "$f" "$dir/"
-  done
+    # Ignored env files don't come with a worktree; copy the main checkout's.
+    local f
+    for f in "$root"/.env(N) "$root"/.env.*(N); do
+      [[ -f $f ]] && git -C "$root" check-ignore -q "$f" && cp "$f" "$dir/"
+    done
+  fi
 
   # A committed .wt/setup wins; otherwise use the main checkout's (possibly untracked) copy.
   local setup_script="" setup=""
@@ -182,13 +252,28 @@ cmd_new() {
   local agent="claude"
   [[ -n $prompt ]] && agent="claude ${(q)prompt}"
 
-  local gid ws
-  gid=$(ensure_group "$root")
-  local -a placement=(--group "$gid")
-  [[ -n ${CMUX_WORKSPACE_ID:-} ]] && placement+=(--group-placement afterCurrent --group-reference "$CMUX_WORKSPACE_ID")
-  ws=$("$CMUX" workspace create --name "$name" --cwd "$dir" --focus true \
-        "${placement[@]}" --command "$setup $agent")
-  log "new $name dir=$dir branch=$branch base=$base $ws"
+  local g="" ws="" ok=0
+  if g=$(ensure_group "$root"); then
+    local -a placement=(--group "$(jq -r .ref <<<"$g")")
+    # A placement reference must be in the target group; wt is often run from another one.
+    if [[ -n ${CMUX_WORKSPACE_ID:-} ]] && jq -e --arg w "${(U)CMUX_WORKSPACE_ID}" \
+         '.member_workspace_ids // [] | map(ascii_upcase) | index($w)' <<<"$g" >/dev/null; then
+      placement+=(--group-placement afterCurrent --group-reference "$CMUX_WORKSPACE_ID")
+    fi
+    ws=$("$CMUX" workspace create --name "$name" --cwd "$dir" --focus true \
+          "${placement[@]}" --command "$setup $agent") && ok=1
+  fi
+  if (( ! ok )); then
+    if (( reuse )); then
+      die "could not open a workspace for $name; worktree kept, retry with: wt $name"
+    fi
+    # Nothing has run in the worktree yet, so undo it rather than leave an orphan.
+    git -C "$root" worktree remove --force "$dir" 2>>"$LOG" || true
+    (( new_branch )) && git -C "$root" branch -D "$branch" >/dev/null 2>&1
+    log "rolled back $name: workspace create failed"
+    die "could not open a workspace for $name; worktree rolled back"
+  fi
+  log "new $name dir=$dir branch=$branch base=$base reuse=$reuse $ws"
   print -r -- "wt: $name → $dir"
 
   (( launcher )) && close_launcher
@@ -250,11 +335,24 @@ cmd_on_close() {
   local ev=${CMUX_AUTOMATION_EVENT_JSON:-${CMUX_AUTOMATION_EVENT:-}} cwd
   [[ -z $ev ]] && return 0
   cwd=$(print -r -- "$ev" | jq -r '.payload.cwd // empty')
-  [[ $cwd == $WT_HOME/* ]] || return 0
   # Let the close settle, and do nothing if cmux itself is going away.
   sleep 2
   "$CMUX" ping >/dev/null 2>&1 || { log "skip $cwd: cmux not responding"; return 0; }
+  # Closing a group header promotes a member to header; put a generated one back.
+  repair_promoted
+  [[ $cwd == $WT_HOME/* ]] || return 0
   cleanup_dir "$cwd" "workspace closed"
+}
+
+cmd_regroup() {
+  local root g; root=$(repo_root) || die "not in a git repo"
+  g=$(group_json "wt:$root")
+  [[ -n $g ]] || die "no wt group for ${root:t}"
+  if [[ $(jq -r .anchor_workspace_is_generated <<<"$g") == true ]]; then
+    print -r -- "wt: ${root:t} group already has a generated header"; return 0
+  fi
+  regroup "$g"
+  print -r -- "wt: rebuilt the ${root:t} group; its old header is now a normal row"
 }
 
 cmd_rm() {
@@ -324,6 +422,7 @@ case ${1:-} in
   rm)             shift; cmd_rm "$@" ;;
   rename)         shift; cmd_rename "$@" ;;
   ls)             cmd_ls ;;
+  regroup)        cmd_regroup ;;
   doctor)         cmd_doctor ;;
   _on-close)      cmd_on_close ;;
   -h|--help|help) usage ;;
