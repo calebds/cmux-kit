@@ -1,0 +1,44 @@
+# cmux-kit
+
+Personal tooling that turns cmux into a worktree-per-task workspace manager (`bin/wt`, cmux config, automations). See README.md for how it works and the cmux gotchas list.
+
+## What sessions here are for
+
+The user comes here with tooling concerns or ideas for cmux integrations (often noticed while working in another repo) and wants them realized quickly. Bias to action: understand the problem, check how cmux actually behaves, build it, test it, land it. Ask only when a decision is genuinely the user's. When a change affects destructive behavior (worktree/branch removal, closing workspaces), describe the plan briefly before editing.
+
+## The code is live from the main checkout
+
+`install.sh` symlinks the repo into place, so `~/Projects/cmux-kit` **is** the deployed copy:
+
+| Repo file | Live at |
+|---|---|
+| `bin/wt` | `~/.local/bin/wt` |
+| `cmux/cmux.json` | `~/.config/cmux/cmux.json` |
+| `cmux/automations.json` | `~/.cmuxterm/automations.json` (runs `wt _on-close` on every workspace close) |
+
+Consequences:
+- Keep `~/Projects/cmux-kit` clean and on `main`. `cmux config set` writes through the symlink into it; commit those diffs promptly.
+- In a worktree, the installed `wt` and the close automation still run **main's** code. Test with the worktree's own `bin/wt`.
+- After landing, run `wt doctor` to confirm links, automation, and config.
+
+## Testing
+
+- Learn cmux behavior from `cmux <cmd> --help` and by trying it, not from assumptions.
+- Never experiment on the user's real groups or workspaces. Use a scratch git repo in the session scratchpad, `WT_HOME=<scratch>/wth`, and a `.wt/setup` that does `exec sleep 3600` so no Claude sessions start. Simulate failures by pointing `CMUX_BUNDLED_CLI_PATH` at a wrapper script; simulate close events with `CMUX_AUTOMATION_EVENT_JSON='{"payload":{"cwd":"..."}}' bin/wt _on-close`.
+- Close every test workspace and remove scratch dirs afterwards; verify nothing is left in `cmux workspace list` / `workspace-group list`.
+- `zsh -n bin/wt` before landing.
+
+## Landing: no PRs, fast-forward to main
+
+From the worktree, once committed:
+
+```sh
+git fetch origin && git rebase origin/main
+git push origin HEAD:main                   # rejected if someone landed first: rebase and push again
+git -C ~/Projects/cmux-kit pull --ff-only   # deploy
+wt doctor
+```
+
+- Don't notify other sessions to rebase; each rebases when it lands.
+- Fast-forward keeps the branch an ancestor of `main`, so closing the worktree's workspace cleans up the worktree and branch automatically.
+- Keep README.md in step with behavior changes in the same commit.
