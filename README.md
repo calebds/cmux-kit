@@ -104,17 +104,29 @@ It waits 2s and does nothing if cmux isn't responding, so quitting cmux never tr
 
 ### Labels (what each workspace is doing)
 
-The star name stays the workspace's title. Under it, the sidebar shows a one-line description: the title Claude Code gave the most recently used Claude tab (the last one to finish a turn), e.g. "Fix flaky auth test". The `wt-label-on-stop` automation runs `wt _label` at the end of every Claude turn, in any cmux workspace, not just wt ones. A tab without a topic yet ("Terminal", a path) leaves the label unchanged. Uses no model calls.
+The star name stays the workspace's title. Under it, the sidebar shows up to two lines:
 
-A description wt didn't write (set from the context menu, or by an agent with `cmux workspace-action --action set-description`) is left alone until it's cleared. `~/.local/state/wt/labels/<workspace id>` records what wt last wrote; `wt _on-close` deletes it.
+```
+almach
+Bin/dev Docker stack across worktrees     ← topic
+#1160 open · ✓ CI · approved              ← PR
+```
 
-Claude Code titles a tab once, early, so the label is the opening topic, not the current step.
+- **Topic:** the title Claude Code gave the most recently used Claude tab (the last one to finish a turn). A tab without a topic yet ("Terminal", a path) leaves it unchanged. Claude Code titles a tab once, early, so this is the opening topic, not the current step.
+- **PR:** from `gh pr view` in the workspace's directory: number, then `open`/`draft`/`merged`/`closed`; for open PRs, CI (`✓` passing, `◌` pending, `✗` failing) and `approved`/`changes requested`. No line when the branch has no PR.
+
+The `wt-label-on-stop` automation runs `wt _label` at the end of every Claude turn, in any cmux workspace. cmux has no timer trigger, so each run also refreshes every workspace's PR line older than 60s (`gh` calls in parallel); a workspace's PR line is as fresh as the last Claude turn anywhere. No model calls.
+
+cmux's built-in PR display (`sidebar.showPullRequests`) needs a cmux account sign-in (`cmux auth login`) rather than `gh`; without one it shows nothing.
+
+A description wt didn't write (set from the context menu, or by an agent with `cmux workspace-action --action set-description`) is left alone until it's cleared. `~/.local/state/wt/labels/<workspace id>` records what wt last wrote, with `.topic` and `.pr` caches beside it; `wt _on-close` deletes them.
 
 ## Configuration
 
 | Setting | Default |
 |---|---|
 | `WT_HOME` | `~/worktrees` |
+| `WT_STATE_DIR` | `~/.local/state/wt` (log, label caches) |
 | `git config wt.branchPrefix` | `$USER` |
 | `.wt/setup` per repo | none |
 

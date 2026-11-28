@@ -9,7 +9,7 @@ export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export CMUX_QUIET=1
 WT_HOME=${WT_HOME:-$HOME/worktrees}
 CMUX=${CMUX_BUNDLED_CLI_PATH:-/Applications/cmux.app/Contents/Resources/bin/cmux}
-STATE_DIR="$HOME/.local/state/wt"
+STATE_DIR=${WT_STATE_DIR:-$HOME/.local/state/wt}
 LOG="$STATE_DIR/wt.log"
 LABEL_DIR="$STATE_DIR/labels"   # what `wt _label` last wrote, per workspace
 mkdir -p "$STATE_DIR"
@@ -133,7 +133,7 @@ all_workspaces() {
   local w
   for w in $("$CMUX" list-windows --json 2>/dev/null | jq -r '.[].id'); do
     "$CMUX" workspace list --window "$w" --json 2>/dev/null \
-      | jq -c '.workspaces[] | {ref, id, cwd: .current_directory, title}'
+      | jq -c '.workspaces[] | {ref, id, cwd: .current_directory, title, description}'
   done
 }
 
@@ -443,7 +443,8 @@ cmd_on_close() {
   local ev=${CMUX_AUTOMATION_EVENT_JSON:-${CMUX_AUTOMATION_EVENT:-}} cwd
   [[ -z $ev ]] && return 0
   cwd=$(print -r -- "$ev" | jq -r '.payload.cwd // empty')
-  rm -f "$LABEL_DIR/$(print -r -- "$ev" | jq -r '.payload.workspace_id // "none"')"
+  local ws; ws=$(print -r -- "$ev" | jq -r '.payload.workspace_id // "none"')
+  rm -f "$LABEL_DIR/${(U)ws}"{,.topic,.pr}
   # Let the close settle, and do nothing if cmux itself is going away.
   sleep 2
   "$CMUX" ping >/dev/null 2>&1 || { log "skip $cwd: cmux not responding"; return 0; }
@@ -453,29 +454,80 @@ cmd_on_close() {
   cleanup_dir "$cwd" "workspace closed"
 }
 
-# Called by the cmux automation rule on agent.hook.Stop. Claude Code titles its tab after
-# the task; copy the title of the tab whose turn just ended into the workspace's sidebar
-# description, so it follows the most recently used Claude tab. A tab with no topic yet
-# (default title, a path) leaves the label as it was. A description wt didn't write (set
-# by hand or by an agent) is left alone; LABEL_DIR/<workspace id> remembers what wt wrote.
+# Sidebar label: each workspace's description is "<topic>\n<PR line>", either part optional.
+#   topic: the title Claude Code gave the tab whose turn just ended (the event's surface),
+#          so it follows the most recently used Claude tab. A tab with no topic yet
+#          (default title, a path) keeps the previous one.
+#   PR:    `gh pr view` in the workspace's directory, cached PR_TTL seconds. cmux has no
+#          timer trigger, so every run refreshes stale PR lines for all workspaces.
+# Called by the cmux automation rule on agent.hook.Stop. A description wt didn't write (set
+# by hand or by an agent) is left alone. LABEL_DIR/<workspace id>{.topic,.pr} cache the
+# parts; LABEL_DIR/<workspace id> is the description wt last wrote.
+PR_TTL=60
+pr_line() {
+  git -C "$1" symbolic-ref -q HEAD >/dev/null 2>&1 || return 0
+  (cd "$1" && gh pr view --json number,state,isDraft,reviewDecision,statusCheckRollup 2>/dev/null) | jq -r '
+    def checks: [.statusCheckRollup[]?
+        | if (.conclusion // "") != "" then .conclusion else (.state // .status // "") end | ascii_upcase]
+      | if length == 0 then empty
+        elif any(.[]; IN("FAILURE","ERROR","TIMED_OUT","CANCELLED","ACTION_REQUIRED","STARTUP_FAILURE")) then "✗ CI"
+        elif any(.[]; IN("SUCCESS","SKIPPED","NEUTRAL","STALE") | not) then "◌ CI"
+        else "✓ CI" end;
+    if   .state == "MERGED" then "#\(.number) merged"
+    elif .state == "CLOSED" then "#\(.number) closed"
+    else ["#\(.number) \(if .isDraft then "draft" else "open" end)", checks,
+          ({APPROVED: "approved", CHANGES_REQUESTED: "changes requested"}[.reviewDecision // ""] // empty)]
+         | join(" · ")
+    end' 2>/dev/null || true   # no PR, or gh failed: an empty line, cached like any other
+}
 cmd_label() {
-  local ev=${CMUX_AUTOMATION_EVENT_JSON:-${CMUX_AUTOMATION_EVENT:-}} ws sf tree desc cur mine=""
+  local ev=${CMUX_AUTOMATION_EVENT_JSON:-${CMUX_AUTOMATION_EVENT:-}} ws sf title
+  mkdir -p "$LABEL_DIR"
   ws=$(print -r -- "$ev" | jq -r '.payload.workspace_id // .workspace_id // empty' 2>/dev/null)
   sf=$(print -r -- "$ev" | jq -r '.payload.surface_id // .surface_id // empty' 2>/dev/null)
-  ws=${ws:-${CMUX_WORKSPACE_ID:-}} sf=${sf:-${CMUX_SURFACE_ID:-}}
-  [[ -n $ws && -n $sf ]] || return 0
-  tree=$("$CMUX" --json --id-format both tree --workspace "$ws" 2>/dev/null) || return 0
-  desc=$(jq -r --arg sf "${(U)sf}" '
-    first(.windows[].workspaces[] | .. | objects | select(.type? == "terminal" and .id == $sf)
-          | .title // "" | select(test("^(Terminal|claude|Claude Code)?$|^[~/…]") | not)
-          | sub("^[^[:alnum:]]+"; "")) // empty' <<<"$tree")
-  [[ -n $desc ]] || return 0
-  cur=$(jq -r '.windows[].workspaces[0].description // ""' <<<"$tree")
-  [[ -f $LABEL_DIR/$ws ]] && mine=$(<"$LABEL_DIR/$ws")
-  [[ $desc == "$cur" ]] && return 0
-  [[ -z $cur || $cur == "$mine" ]] || return 0
-  "$CMUX" workspace-action --workspace "$ws" --action set-description --description "$desc" >/dev/null || return 0
-  mkdir -p "$LABEL_DIR"; print -rn -- "$desc" > "$LABEL_DIR/$ws"
+  ws=${(U)${ws:-${CMUX_WORKSPACE_ID:-}}} sf=${(U)${sf:-${CMUX_SURFACE_ID:-}}}
+  if [[ -n $ws && -n $sf ]]; then
+    title=$("$CMUX" --json --id-format both tree --workspace "$ws" 2>/dev/null | jq -r --arg sf "$sf" '
+      first(.windows[].workspaces[] | .. | objects | select(.type? == "terminal" and .id == $sf)
+            | .title // "" | select(test("^(Terminal|claude|Claude Code)?$|^[~/…]") | not)
+            | sub("^[^[:alnum:]]+"; "")) // empty')
+    [[ -n $title ]] && print -rn -- "$title" > "$LABEL_DIR/$ws.topic"
+  fi
+
+  local -a rows=(${(f)"$(all_workspaces)"})
+  local row id cwd f mtime old
+  # A label written before PR lines existed is a single topic line: keep it as the topic.
+  for f in $LABEL_DIR/*(N); do
+    [[ ${f:t} == *.* || -f $f.topic ]] && continue
+    old=$(<"$f"); [[ -n $old && $old != *$'\n'* && $old != '#'* ]] && print -rn -- "$old" > "$f.topic"
+  done
+  zmodload -F zsh/stat b:zstat; zmodload zsh/datetime
+  for row in $rows; do
+    id=$(jq -r .id <<<"$row"); cwd=$(jq -r '.cwd // empty' <<<"$row"); f=$LABEL_DIR/$id.pr
+    [[ -n $cwd && -d $cwd ]] || continue
+    zstat -A mtime +mtime -- "$f" 2>/dev/null && (( EPOCHSECONDS - mtime[1] < PR_TTL )) && continue
+    { pr_line "$cwd" < /dev/null > "$f.$$"; mv -f "$f.$$" "$f" } &
+  done
+  wait
+
+  local cur topic pr mine desc; local -a parts
+  for row in $rows; do
+    id=$(jq -r .id <<<"$row"); cur=$(jq -r '.description // ""' <<<"$row")
+    topic="" pr="" mine=""
+    [[ -f $LABEL_DIR/$id.topic ]] && topic=$(<"$LABEL_DIR/$id.topic")
+    [[ -f $LABEL_DIR/$id.pr ]]    && pr=$(<"$LABEL_DIR/$id.pr")
+    [[ -f $LABEL_DIR/$id ]]       && mine=$(<"$LABEL_DIR/$id")
+    parts=(); [[ -n $topic ]] && parts+=("$topic"); [[ -n $pr ]] && parts+=("$pr")
+    desc=${(pj:\n:)parts}
+    [[ $desc == "$cur" ]] && continue
+    [[ -z $cur || $cur == "$mine" ]] || continue
+    if [[ -n $desc ]]; then
+      "$CMUX" workspace-action --workspace "$id" --action set-description --description "$desc" >/dev/null || continue
+    else
+      "$CMUX" workspace-action --workspace "$id" --action clear-description >/dev/null || continue
+    fi
+    print -rn -- "$desc" > "$LABEL_DIR/$id"
+  done
 }
 
 cmd_regroup() {
