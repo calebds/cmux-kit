@@ -8,7 +8,11 @@ The user comes here with tooling concerns or ideas for cmux integrations (often 
 
 ## The code is live from the main checkout
 
-`install.sh` symlinks the repo into place, so `~/Projects/cmux-kit` **is** the deployed copy:
+`install.sh` symlinks the repo into place, so whichever directory this repo is cloned into **is** the deployed copy. Resolve the kit path from the installed symlink:
+
+```sh
+kit=$(dirname "$(dirname "$(readlink ~/.local/bin/wt)")")
+```
 
 | Repo file | Live at |
 |---|---|
@@ -20,7 +24,7 @@ The user comes here with tooling concerns or ideas for cmux integrations (often 
 The goal is a reproducible setup: a new machine should need only Homebrew, cmux, a clone, and `install.sh`. New tool dependencies go in `Brewfile`; new config files get a `link` line in `install.sh` and a check in `wt doctor`.
 
 Consequences:
-- Keep `~/Projects/cmux-kit` clean and on `main`. `cmux config set` writes through the symlink into it; commit those diffs promptly.
+- Keep the kit checkout clean and on `main`. `cmux config set` writes through the symlink into it; commit those diffs promptly.
 - In a worktree, the installed `wt` and the close automation still run **main's** code. Test with the worktree's own `bin/wt`.
 - After landing, run `wt doctor` to confirm links, automation, and config.
 
@@ -31,17 +35,15 @@ Consequences:
 - Close every test workspace and remove scratch dirs afterwards; verify nothing is left in `cmux workspace list` / `workspace-group list`.
 - `zsh -n bin/wt` before landing.
 
-## Landing: no PRs, fast-forward to main
+## Landing changes
 
-From the worktree, once committed:
+Commit locally when a change is ready; let the human push. Keep `README.md` in step with behavior changes in the same commit. If the change lands by fast-forward (the maintainer's workflow) the branch stays an ancestor of `main`, so closing the worktree's workspace cleans up both the worktree and the branch automatically — a PR-based merge does the same once the PR merges.
+
+The maintainer's fast-forward recipe, for reference:
 
 ```sh
 git fetch origin && git rebase origin/main
 git push origin HEAD:main                   # rejected if someone landed first: rebase and push again
-git -C ~/Projects/cmux-kit pull --ff-only   # deploy
+git -C "$(dirname "$(dirname "$(readlink ~/.local/bin/wt)")")" pull --ff-only   # deploy
 wt doctor
 ```
-
-- Don't notify other sessions to rebase; each rebases when it lands.
-- Fast-forward keeps the branch an ancestor of `main`, so closing the worktree's workspace cleans up the worktree and branch automatically.
-- Keep README.md in step with behavior changes in the same commit.

@@ -8,10 +8,11 @@ Personal tooling that turns [cmux](https://cmux.com) into a worktree-per-task wo
 
 ## Install
 
+Clone the repo anywhere, then run its `install.sh`:
+
 ```sh
-git clone <this repo> ~/Projects/cmux-kit
-~/Projects/cmux-kit/install.sh
-git config --global wt.branchPrefix <you>
+git clone <this repo> <path>
+<path>/install.sh
 ```
 
 `install.sh` installs the `Brewfile` dependencies with `brew bundle`, symlinks the files below into place (backing up anything already there), reloads cmux, and runs `wt doctor`. Re-run it any time; it's idempotent. On a new machine: install [Homebrew](https://brew.sh) and [cmux](https://cmux.com) first.
@@ -26,9 +27,11 @@ git config --global wt.branchPrefix <you>
 
 Claude Code settings are a **snapshot**, not a link, since Claude Code rewrites its own settings file:
 
-| Repo file | Copied to | What it does |
+| Repo file | Merged into | What it does |
 |---|---|---|
-| `claude/settings.json` | `~/.claude/settings.json` | Fullscreen renderer with focus view (`Ctrl+O` for the full transcript, `/diff` for diffs). `install.sh` copies it only if the file doesn't exist; `wt doctor` notes when the live file drifts from it. To keep a new preference: `cp ~/.claude/settings.json ~/Projects/cmux-kit/claude/settings.json` and commit. |
+| `claude/settings.json` | `~/.claude/settings.json` | Fullscreen renderer with focus view (`Ctrl+O` for the full transcript, `/diff` for diffs). `install.sh` overlays just the keys in the snapshot onto the live file (via `jq`), preserving everything else — safe to run on a machine with lots of existing settings (MCP servers, hooks, …); a timestamped backup is written when a merge changes anything. `wt doctor` notes if a snapshot key drifts from the live file. To keep a new preference: edit `claude/settings.json` in this repo (add the key) and re-run `install.sh`. |
+
+Optional per-machine knob: `git config --global wt.branchPrefix <alias>` picks a shorter prefix for the branches `wt` creates (`<prefix>/<star-name>`). Default is `$USER`.
 
 Requires: cmux, git, zsh, and the `Brewfile`: `jq`, `gh` (detects squash-merged PRs during cleanup; PR status), `lazygit`, and `yazi` with its preview/search helpers (`glow`, `bat`, `fd`, `ripgrep`, `fzf`, `zoxide`). Add new dependencies to the `Brewfile`, not just to this list.
 
@@ -52,7 +55,7 @@ Requires: cmux, git, zsh, and the `Brewfile`: `jq`, `gh` (detects squash-merged 
 | PR status from the shell | `wt pr [branch\|number]`: state, reviews, merge state, failing/pending checks |
 | Something's off | `wt doctor`, then `~/.local/state/wt/wt.log` |
 
-⌘N outside a git repo opens a plain workspace, as before. `wt pick` lists repos up to two levels under `~/Projects` (`●` = already has a group). Change or add roots with `git config --global --add wt.projectRoot <dir>`. Right-click the `+` button for a plain terminal inside a repo.
+⌘N outside a git repo opens a plain workspace, as before. `wt pick` lists repos up to two levels under your project roots — by default, whichever of `~/Projects`, `~/Developer`, `~/Code`, `~/src`, `~/dev` exist (`●` marks ones that already have a group). Add others with `git config --global --add wt.projectRoot <dir>` (setting this overrides the auto-detected defaults). Right-click the `+` button for a plain terminal inside a repo.
 
 ## How it works
 
@@ -128,6 +131,7 @@ A description wt didn't write (set from the context menu, or by an agent with `c
 | `WT_HOME` | `~/worktrees` |
 | `WT_STATE_DIR` | `~/.local/state/wt` (log, label caches) |
 | `git config wt.branchPrefix` | `$USER` |
+| `git config wt.projectRoot` (repeatable) | whichever of `~/Projects`, `~/Developer`, `~/Code`, `~/src`, `~/dev` exist |
 | `.wt/setup` per repo | none |
 
 ## Gotchas (learned the hard way)

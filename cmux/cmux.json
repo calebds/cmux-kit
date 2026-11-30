@@ -11,7 +11,7 @@
       "target": "newTabInCurrentPane",
       "icon": { "type": "symbol", "name": "arrow.triangle.branch" }
     },
-    // New worktree in any repo under ~/Projects (fzf picker); creates its group if needed.
+    // New worktree in any repo under your project roots (fzf picker); creates its group if needed.
     "wt-pick": {
       "type": "command",
       "title": "New Worktree in Project…",

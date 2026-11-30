@@ -21,17 +21,28 @@ link() {  # repo-relative source, destination
   print "  linked  ${dest/#$HOME/~} → $1"
 }
 
-seed() {  # repo-relative snapshot, destination: copied only if the destination is missing
+merge_json() {  # repo-relative snapshot, destination: overlay snapshot keys onto dest
   local src="$kit/$1" dest=$2
   if [[ ! -e $dest ]]; then
     mkdir -p "${dest:h}"
     cp "$src" "$dest"
     print "  copied  ${dest/#$HOME/~} ← $1"
-  elif cmp -s "$src" "$dest"; then
-    print "  ok      ${dest/#$HOME/~}"
-  else
-    print "  note    ${dest/#$HOME/~} differs from $1 (left as is; diff them to merge)"
+    return
   fi
+  if ! command -v jq >/dev/null; then
+    print "  skip    ${dest/#$HOME/~} (needs jq — install the Brewfile deps and re-run)"
+    return
+  fi
+  # jq's `*` on objects does a recursive merge; snapshot values win for the keys it names.
+  local merged
+  merged=$(jq -s '.[0] * .[1]' "$dest" "$src")
+  if diff -q <(jq -S . "$dest") <(jq -S . <<<"$merged") >/dev/null 2>&1; then
+    print "  ok      ${dest/#$HOME/~}"
+    return
+  fi
+  cp "$dest" "$dest.bak-$stamp"
+  print -r -- "$merged" > "$dest"
+  print "  merged  ${dest/#$HOME/~} ← $1 (backup: ${dest:t}.bak-$stamp)"
 }
 
 print "cmux-kit: installing from $kit"
@@ -50,7 +61,7 @@ link cmux/cmux.json          ~/.config/cmux/cmux.json
 link cmux/automations.json   ~/.cmuxterm/automations.json
 link yazi/yazi.toml          ~/.config/yazi/yazi.toml
 link lazygit/config.yml      ~/Library/Application\ Support/lazygit/config.yml
-seed claude/settings.json    ~/.claude/settings.json
+merge_json claude/settings.json ~/.claude/settings.json
 
 if [[ -z $(git config --global wt.branchPrefix 2>/dev/null) ]]; then
   print "  note    set your branch prefix: git config --global wt.branchPrefix <you>"

@@ -40,7 +40,8 @@ Usage:
 Config:
   WT_HOME                  worktree root (default ~/worktrees)
   git config wt.projectRoot    dir(s) `wt pick` lists repos from (repeatable;
-                               default ~/Projects)
+                               default: whichever of ~/Projects, ~/Developer,
+                               ~/Code, ~/src, ~/dev actually exist)
   WT_FOCUS=1|0             force/suppress focusing the new workspace (default: focus
                            only if you're looking at the workspace that ran wt)
   git config wt.branchPrefix   branch prefix (default $USER)
@@ -343,11 +344,17 @@ cmd_new() {
 }
 
 # Main checkouts up to two levels under each project root (git config wt.projectRoot, repeatable;
-# default ~/Projects). A .git *directory* excludes linked worktrees.
+# defaults to whichever common dirs exist: ~/Projects, ~/Developer, ~/Code, ~/src, ~/dev).
+# A .git *directory* excludes linked worktrees.
 project_repos() {
   local -a roots=(${(f)"$(git config --global --get-all wt.projectRoot 2>/dev/null)"})
-  (( $#roots )) || roots=(~/Projects)
-  local r d
+  if (( ! $#roots )); then
+    local d
+    for d in ~/Projects ~/Developer ~/Code ~/src ~/dev; do
+      [[ -d $d ]] && roots+=($d)
+    done
+  fi
+  local r
   for r in $roots; do
     r=${~r}
     for d in $r/*/.git(N/) $r/*/*/.git(N/); do print -r -- ${d:h}; done
@@ -657,8 +664,13 @@ cmd_doctor() {
   check "cleanup automation loaded" '"$CMUX" automation list | grep -q "wt-cleanup-on-close \[enabled\]"' "cmux automation reload"
   check "label automation loaded"   '"$CMUX" automation list | grep -q "wt-label-on-stop \[enabled\]"'    "cmux automation reload"
   check "cmux config valid"         '"$CMUX" config validate'
-  if ! cmp -s ~/.claude/settings.json "$kit/claude/settings.json"; then
-    print "  note  ~/.claude/settings.json differs from the repo snapshot — to keep it: cp ~/.claude/settings.json ${kit/#$HOME/~}/claude/settings.json"
+  if [[ -e ~/.claude/settings.json && -e $kit/claude/settings.json ]] && command -v jq >/dev/null; then
+    # Drift = the live file isn't equal to (live * snapshot), i.e. snapshot has a key the
+    # live file is missing or differs on. Other live keys (work MCP, etc.) are fine.
+    if ! diff -q <(jq -S . ~/.claude/settings.json) \
+                 <(jq -s -S '.[0] * .[1]' ~/.claude/settings.json "$kit/claude/settings.json") >/dev/null 2>&1; then
+      print "  note  ~/.claude/settings.json is missing keys from the repo snapshot — re-run install.sh to merge them in"
+    fi
   fi
   (( ok ))
 }
