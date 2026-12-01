@@ -22,7 +22,7 @@ git clone <this repo> <path>
 | `bin/wt` | `~/.local/bin/wt` | The CLI. Must be on `PATH`. |
 | `cmux/cmux.json` | `~/.config/cmux/cmux.json` | ⌘N → new worktree, ⌘T → new Claude tab, plain terminal on ⌃⌥⌘T. Stable sidebar order (no reorder on notification) one-line workspace rows, and links opening in the system browser instead of a cmux tab. |
 | `cmux/automations.json` | `~/.cmuxterm/automations.json` | Runs `wt _on-close` on every `workspace.closed` event, and `wt _label` whenever a Claude turn ends (`agent.hook.Stop`). |
-| `yazi/yazi.toml` | `~/.config/yazi/yazi.toml` | yazi file browser for a side split: no parent column, to save width. |
+| `yazi/yazi.toml` | `~/.config/yazi/yazi.toml` | yazi file browser for a side split: no parent column, to save width; dotfiles (e.g. `.context/`) shown. |
 | `lazygit/config.yml` | `~/Library/Application Support/lazygit/config.yml` | lazygit for a side split: `I` on a branch shows its PR status. |
 
 Claude Code settings are a **snapshot**, not a link, since Claude Code rewrites its own settings file:

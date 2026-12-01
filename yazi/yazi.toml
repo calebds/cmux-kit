@@ -5,3 +5,6 @@
 # Column widths: [parent, current, preview]. 0 hides the parent column,
 # which in a narrow side split mostly just shows the worktree root.
 ratio = [0, 3, 4]
+# Show dotfiles: worktrees keep useful gitignored state in them (.context/,
+# .wt/, .envrc). Press `.` in yazi to toggle.
+show_hidden = true
