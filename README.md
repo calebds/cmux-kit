@@ -62,10 +62,12 @@ Requires: cmux, git, zsh, and the `Brewfile`: `jq`, `gh` (detects squash-merged 
 ### Creating (`wt new`)
 
 1. Resolves the repo's main checkout (works from inside any of its worktrees).
-2. Picks a free star name if none given, and creates `~/worktrees/<repo>/<name>` on branch `<prefix>/<name>` from `origin/HEAD` (`--no-track`, so a bare `git pull` doesn't pull main into it).
-3. Copies gitignored `.env` / `.env.*` from the main checkout.
+2. Picks a free star name if none given, and creates `<home>/<repo>/<name>` on branch `<prefix>/<name>` from `origin/HEAD`, where `<home>` is `git config wt.home` for this repo (fallback `WT_HOME`, default `~/worktrees`). Uses `git worktree add --no-checkout --no-track`: no files are written yet, so this returns in milliseconds even on huge monorepos; `--no-track` means a bare `git pull` won't pull main in. `git fetch origin` is backgrounded with `nohup` so it doesn't block either.
+3. Copies gitignored `.env` / `.env.*` from the main checkout. If the repo commits an `.envrc`, it's checked out now (just that one file) and `direnv allow` runs on the worktree, so every pane opens with it approved.
 4. Gets or creates the repo's sidebar group (keyed by external id `wt:<repo root>`, so it's idempotent). See [Groups](#groups).
-5. Opens a workspace in that group, split in two: on the left `.wt/setup` (if any) then `claude`; on the right three tabs, a plain shell, `yazi`, and `lazygit`, all in the worktree (quitting a tool leaves its tab's shell open). It's placed after the current workspace only when that workspace is in the same group; cmux rejects a placement reference from another group.
+5. Opens a workspace in that group, split in two: on the left a deferred `git checkout HEAD -- .` (with `core.hooksPath=/dev/null` so husky-style post-checkout hooks that assume `node_modules` state don't error on an empty worktree), then `.wt/setup` (if any), then `claude`; on the right three tabs, a plain shell, `yazi`, and `lazygit`, all in the worktree (quitting a tool leaves its tab's shell open). It's placed after the current workspace only when that workspace is in the same group; cmux rejects a placement reference from another group.
+
+The visible "wt: checking out files…" line at the top of the agent pane is a record of what the pane's first ~seconds-to-minutes of git activity was — the cost of materializing the working tree, which `--no-checkout` lets the launcher skip.
 
 cmux selects the last tab a layout creates. When the workspace takes focus, wt fixes that up afterwards so the shell tab shows and the agent pane has focus. Moving focus inside a workspace also brings it to the front, so a background workspace is left as created: same tab order, with lazygit showing.
 
@@ -94,7 +96,7 @@ npm install
 
 ### Cleaning up (on workspace close)
 
-The automation rule passes the closed workspace's event (which includes its `cwd`) to `wt _on-close`. It first repairs any wt group whose header was promoted (see [Groups](#groups)), then, for a directory under `~/worktrees`:
+The automation rule passes the closed workspace's event (which includes its `cwd`) to `wt _on-close`. It first repairs any wt group whose header was promoted (see [Groups](#groups)), then, for a directory under the containing repo's `wt.home` (fallback `WT_HOME`):
 
 | State | Result |
 |---|---|
@@ -103,7 +105,7 @@ The automation rule passes the closed workspace's event (which includes its `cwd
 | Clean, branch merged / PR merged / no new commits | Worktree and branch removed. |
 | Clean, branch has unmerged commits | Worktree removed, branch kept; notification. |
 
-It waits 2s and does nothing if cmux isn't responding, so quitting cmux never triggers cleanup (verified: quit + relaunch keeps workspaces and sessions). Worktrees outside `~/worktrees` (e.g. old Conductor ones) are never touched.
+It waits 2s and does nothing if cmux isn't responding, so quitting cmux never triggers cleanup (verified: quit + relaunch keeps workspaces and sessions). Worktrees outside the repo's configured `wt.home` / `WT_HOME` (e.g. old Conductor ones) are never touched.
 
 ### Labels (what each workspace is doing)
 
