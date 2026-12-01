@@ -129,10 +129,13 @@ A description wt didn't write (set from the context menu, or by an agent with `c
 | Setting | Default |
 |---|---|
 | `WT_HOME` | `~/worktrees` |
+| `git config wt.home` per-repo override | falls back to `WT_HOME` |
 | `WT_STATE_DIR` | `~/.local/state/wt` (log, label caches) |
 | `git config wt.branchPrefix` | `$USER` |
 | `git config wt.projectRoot` (repeatable) | whichever of `~/Projects`, `~/Developer`, `~/Code`, `~/src`, `~/dev` exist |
 | `.wt/setup` per repo | none |
+
+Per-repo `wt.home` is useful when corporate security software restricts which paths tolerate fast development operations. Example: setting `git -C ~/Developer/lattice config wt.home ~/Developer/.worktrees` puts lattice worktrees in a security-approved tree while other repos keep the global `WT_HOME` default.
 
 ## Gotchas (learned the hard way)
 

@@ -39,6 +39,8 @@ Usage:
 
 Config:
   WT_HOME                  worktree root (default ~/worktrees)
+  git config wt.home       per-repo override of WT_HOME (set on the main checkout;
+                           e.g. for repos under security-constrained trees)
   git config wt.projectRoot    dir(s) `wt pick` lists repos from (repeatable;
                                default: whichever of ~/Projects, ~/Developer,
                                ~/Code, ~/src, ~/dev actually exist)
@@ -112,6 +114,16 @@ branch_prefix() {
   print -r -- "$p"
 }
 
+# Where this repo's worktrees live. `git config wt.home` in the main checkout wins
+# (useful when corporate security software only tolerates certain paths — e.g.
+# `git -C ~/Developer/lattice config wt.home ~/Developer/.worktrees`). Fallback is
+# the global $WT_HOME (default ~/worktrees).
+wt_home_for() {  # root (main checkout) → path
+  local h
+  h=$(git -C "$1" config wt.home 2>/dev/null) || h=$WT_HOME
+  print -r -- "${~h}"
+}
+
 name_taken() {  # root repo_dir prefix name
   [[ -e $2/$4 ]] || git -C "$1" show-ref -q --verify "refs/heads/$3/$4"
 }
@@ -154,12 +166,16 @@ group_json() {
 }
 
 # True if the group's anchor is a wt worktree workspace. That only happens when cmux
-# promoted a member after the generated anchor was closed.
+# promoted a member after the generated anchor was closed. The repo's home comes from
+# the group's external_id ("wt:<root>"), so wt.home overrides are honored.
 anchor_is_worktree() {
-  local a cwd
+  local a cwd root h
   a=$(jq -r '.anchor_workspace_id // empty' <<<"$1")
   cwd=$(all_workspaces | jq -r --arg a "$a" 'select(.id == $a) | .cwd' | head -1)
-  [[ $cwd == $WT_HOME/* ]]
+  root=${$(jq -r '.external_id // ""' <<<"$1")#wt:}
+  [[ -n $root ]] || return 1
+  h=$(wt_home_for "$root")
+  [[ $cwd == $h/* ]]
 }
 
 # Rebuild a group around a fresh generated anchor; every old member, including the old
@@ -259,7 +275,7 @@ cmd_new() {
     die "not in a git repo"
   fi
 
-  local repo_dir="$WT_HOME/${root:t}" prefix
+  local repo_dir="$(wt_home_for "$root")/${root:t}" prefix
   prefix=$(branch_prefix "$root")
   [[ -z $name ]] && name=$(auto_name "$root" "$repo_dir" "$prefix")
   [[ -z $base ]] && base=$(default_base "$root")
@@ -286,12 +302,18 @@ cmd_new() {
     print -r -- "wt: reopening existing worktree $name"
   else
     print -r -- "wt: creating $name from $base"
-    git -C "$root" fetch -q origin 2>/dev/null || true
+    # Fetch in the background: --no-checkout worktree add doesn't need fresh refs, and
+    # on a big monorepo the fetch alone can take minutes. nohup + &! lets it survive the
+    # launcher tab's forced close; user can `git pull` once they want the freshest tip.
+    nohup git -C "$root" fetch -q origin </dev/null >/dev/null 2>&1 &!
+    # --no-checkout: bookkeeping only, no working tree written. Worktree add returns in
+    # milliseconds even on huge repos, so the cmux workspace opens instantly. The actual
+    # file checkout is deferred into the workspace's agent pane (see "workload" below).
     if git -C "$root" show-ref -q --verify "refs/heads/$branch"; then
-      git -C "$root" worktree add -q "$dir" "$branch"
+      git -C "$root" worktree add -q --no-checkout "$dir" "$branch"
     else
       # --no-track: otherwise the branch tracks the base, and a bare `git pull` pulls main.
-      git -C "$root" worktree add -q --no-track -b "$branch" "$dir" "$base"
+      git -C "$root" worktree add -q --no-checkout --no-track -b "$branch" "$dir" "$base"
       new_branch=1
     fi
 
@@ -300,17 +322,44 @@ cmd_new() {
     for f in "$root"/.env(N) "$root"/.env.*(N); do
       [[ -f $f ]] && git -C "$root" check-ignore -q "$f" && cp "$f" "$dir/"
     done
+
+    # Pre-checkout .envrc + direnv allow: so every pane (agent, shell, yazi, lazygit)
+    # opens with the committed .envrc already approved. If we did this in the workload
+    # instead, the shell tabs would briefly show "blocked" until direnv's prompt hook
+    # notices the allow. core.hooksPath=/dev/null keeps husky-style post-checkout hooks
+    # from running before node_modules etc. exist; they'll fire normally on later work.
+    if [[ -n $(git -C "$dir" ls-tree HEAD .envrc 2>/dev/null) ]]; then
+      git -C "$dir" -c core.hooksPath=/dev/null checkout --quiet HEAD -- .envrc 2>/dev/null \
+        && command -v direnv >/dev/null \
+        && ( cd "$dir" && direnv allow >/dev/null 2>&1 ) || true
+    fi
   fi
 
   # A committed .wt/setup wins; otherwise use the main checkout's (possibly untracked) copy.
-  local setup_script="" setup=""
-  if   [[ -x $dir/.wt/setup ]];  then setup_script=$dir/.wt/setup
+  # In the non-reuse (--no-checkout) case the working tree isn't populated yet, so peek at
+  # HEAD's tree instead of stat-ing the file.
+  local setup_script="" setup="" committed_exec=0
+  if (( reuse )); then
+    [[ -x $dir/.wt/setup ]] && committed_exec=1
+  else
+    [[ $(git -C "$dir" ls-tree HEAD .wt/setup 2>/dev/null | awk '{print $1}') == 100755 ]] && committed_exec=1
+  fi
+  if   (( committed_exec ));     then setup_script=$dir/.wt/setup
   elif [[ -x $root/.wt/setup ]]; then setup_script=$root/.wt/setup
   fi
   [[ -n $setup_script ]] && setup="WT_ROOT_PATH=${(q)root} WT_NAME=${(q)name} WT_PATH=${(q)dir} ${(q)setup_script};"
 
   local agent="claude"
   [[ -n $prompt ]] && agent="claude ${(q)prompt}"
+
+  # Deferred checkout: on non-reuse creates, prepend the actual file checkout and gate the
+  # rest on it. The "wt: checking out files…" line stays at the top of the pane as a record
+  # of what happened, so a user looking at the workspace knows what the pause was for.
+  # core.hooksPath=/dev/null: husky-style post-checkout hooks assume node_modules/.husky
+  # internals that don't exist in a fresh worktree; they'd error noisily. They fire normally
+  # on subsequent branch switches once setup has populated the repo.
+  local workload="$setup $agent"
+  (( reuse )) || workload="echo 'wt: checking out files…' && git -c core.hooksPath=/dev/null checkout --quiet HEAD -- . && { $workload; }"
 
   local g="" ws="" ok=0 focus=false
   # Decide before creating anything: the new workspace changes what's focused.
@@ -323,7 +372,7 @@ cmd_new() {
       placement+=(--group-placement afterCurrent --group-reference "$CMUX_WORKSPACE_ID")
     fi
     ws=$("$CMUX" workspace create --name "$name" --cwd "$dir" --focus $focus \
-          "${placement[@]}" --layout "$(workspace_layout "$dir" "$name" "$setup $agent" ${${focus:#false}:+shell-last})") && ok=1
+          "${placement[@]}" --layout "$(workspace_layout "$dir" "$name" "$workload" ${${focus:#false}:+shell-last})") && ok=1
     if (( ok )) && [[ $focus == true ]]; then fix_layout "${${(M)ws##*workspace:<->}##* }"; fi
   fi
   if (( ! ok )); then
@@ -406,17 +455,22 @@ close_launcher() {
 # and only deletes branches that are merged.
 cleanup_dir() {
   local dir=$1 why=$2 top
-  [[ $dir == $WT_HOME/* && -d $dir ]] || return 0
+  [[ -d $dir ]] || return 0
   top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || return 0
   dir=$top
-  [[ $dir == $WT_HOME/*/* ]] || return 0
+
+  # Safety: only act inside the repo's configured wt.home (fallback $WT_HOME) at
+  # <home>/<repo>/<name> depth. Without this, a stray workspace close event with
+  # some random cwd could lead cleanup to touch unrelated git dirs.
+  local root; root=$(repo_root "$dir") || return 0
+  local h; h=$(wt_home_for "$root")
+  [[ $dir == $h/*/* ]] || return 0
 
   if [[ -n $(workspaces_in "$dir") ]]; then
     log "skip $dir: still open in another workspace"; return 0
   fi
 
-  local root name branch
-  root=$(repo_root "$dir") || return 0
+  local name branch
   name=${dir:t}
   branch=$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null || true)
 
@@ -457,7 +511,8 @@ cmd_on_close() {
   "$CMUX" ping >/dev/null 2>&1 || { log "skip $cwd: cmux not responding"; return 0; }
   # Closing a group header promotes a member to header; put a generated one back.
   repair_promoted
-  [[ $cwd == $WT_HOME/* ]] || return 0
+  # No prefilter on $WT_HOME: cleanup_dir resolves the repo and consults its wt.home,
+  # so worktrees under a per-repo override (e.g. ~/Developer/.worktrees) still clean up.
   cleanup_dir "$cwd" "workspace closed"
 }
 
@@ -553,7 +608,7 @@ cmd_rm() {
   [[ ${1:-} == -f ]] && { force=1; shift; }
   [[ -z ${1:-} ]] && die "usage: wt rm [-f] <name>"
   local root; root=$(repo_root) || die "not in a git repo"
-  local dir="$WT_HOME/${root:t}/$1"
+  local dir="$(wt_home_for "$root")/${root:t}/$1"
   [[ -d $dir ]] || die "no worktree at $dir"
 
   local -a open=(${(f)"$(workspaces_in "$dir")"})
@@ -576,10 +631,12 @@ cmd_rm() {
 
 cmd_rename() {
   [[ -z ${1:-} ]] && die "usage: wt rename <new-name>"
-  local top root prefix old
+  local top root prefix old h
   top=$(git rev-parse --show-toplevel 2>/dev/null) || die "not in a git repo"
-  [[ $top == $WT_HOME/* ]] || die "not inside a wt worktree"
-  root=$(repo_root); prefix=$(branch_prefix "$root")
+  root=$(repo_root) || die "not in a git repo"
+  h=$(wt_home_for "$root")
+  [[ $top == $h/* ]] || die "not inside a wt worktree"
+  prefix=$(branch_prefix "$root")
   old=$(git symbolic-ref --short HEAD)
   git branch -m "$old" "$prefix/$1"
   [[ -n ${CMUX_WORKSPACE_ID:-} ]] && "$CMUX" workspace rename "$CMUX_WORKSPACE_ID" --title "$1" >/dev/null
@@ -640,8 +697,9 @@ cmd_pr() {
 }
 
 cmd_ls() {
-  local root; root=$(repo_root) || die "not in a git repo"
-  git -C "$root" worktree list | grep -F -- "$WT_HOME/" || print "no wt worktrees for ${root:t}"
+  local root h; root=$(repo_root) || die "not in a git repo"
+  h=$(wt_home_for "$root")
+  git -C "$root" worktree list | grep -F -- "$h/" || print "no wt worktrees for ${root:t}"
 }
 
 cmd_doctor() {
