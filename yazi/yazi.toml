@@ -8,3 +8,9 @@ ratio = [0, 3, 4]
 # Show dotfiles: worktrees keep useful gitignored state in them (.context/,
 # .wt/, .envrc). Press `.` in yazi to toggle.
 show_hidden = true
+
+# Render Markdown with glow (Brewfile) via the piper plugin (yazi/package.toml,
+# installed by install.sh with `ya pkg install`).
+[[plugin.prepend_previewers]]
+url = "*.md"
+run = 'piper -- CLICOLOR_FORCE=1 glow -w=$w -s="$([ "$t" = light ] && echo light || echo dark)" "$1"'

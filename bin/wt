@@ -715,9 +715,11 @@ cmd_doctor() {
       ~/.config/cmux/cmux.json      "$kit/cmux/cmux.json" \
       ~/.cmuxterm/automations.json  "$kit/cmux/automations.json" \
       ~/.config/yazi/yazi.toml      "$kit/yazi/yazi.toml" \
+      ~/.config/yazi/package.toml   "$kit/yazi/package.toml" \
       ~/Library/Application\ Support/lazygit/config.yml "$kit/lazygit/config.yml"; do
     check "${link/#$HOME/~} → repo" "[[ -L ${(q)link} && ${(q)link} -ef ${(q)target} ]]" "run install.sh (cmux may have replaced the link with a copy)"
   done
+  check "yazi plugins installed"    '[[ -d ~/.config/yazi/plugins/piper.yazi ]]' "ya pkg install"
   check "Brewfile deps installed"   'brew bundle check --no-upgrade --file ${(q)kit}/Brewfile' "run install.sh, or: brew bundle --file ${kit/#$HOME/~}/Brewfile"
   check "cleanup automation loaded" '"$CMUX" automation list | grep -q "wt-cleanup-on-close \[enabled\]"' "cmux automation reload"
   check "label automation loaded"   '"$CMUX" automation list | grep -q "wt-label-on-stop \[enabled\]"'    "cmux automation reload"

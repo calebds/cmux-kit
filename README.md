@@ -22,7 +22,8 @@ git clone <this repo> <path>
 | `bin/wt` | `~/.local/bin/wt` | The CLI. Must be on `PATH`. |
 | `cmux/cmux.json` | `~/.config/cmux/cmux.json` | ⌘N → new worktree, ⌘T → new Claude tab, plain terminal on ⌃⌥⌘T. Stable sidebar order (no reorder on notification) one-line workspace rows, and links opening in the system browser instead of a cmux tab. |
 | `cmux/automations.json` | `~/.cmuxterm/automations.json` | Runs `wt _on-close` on every `workspace.closed` event, and `wt _label` whenever a Claude turn ends (`agent.hook.Stop`). |
-| `yazi/yazi.toml` | `~/.config/yazi/yazi.toml` | yazi file browser for a side split: no parent column, to save width; dotfiles (e.g. `.context/`) shown. |
+| `yazi/yazi.toml` | `~/.config/yazi/yazi.toml` | yazi file browser for a side split: no parent column, to save width; dotfiles (e.g. `.context/`) shown; Markdown previews rendered by `glow`. |
+| `yazi/package.toml` | `~/.config/yazi/package.toml` | Pinned yazi plugins (`piper`, which runs `glow` as the `.md` previewer). `install.sh` runs `ya pkg install`; `ya pkg add` writes through the link. |
 | `lazygit/config.yml` | `~/Library/Application Support/lazygit/config.yml` | lazygit for a side split: `I` on a branch shows its PR status. |
 
 Claude Code settings are a **snapshot**, not a link, since Claude Code rewrites its own settings file:
@@ -155,6 +156,7 @@ bin/wt                   CLI
 cmux/cmux.json           cmux settings (actions, shortcuts, new-workspace button)
 cmux/automations.json    cmux event rules
 yazi/yazi.toml           yazi file browser config
+yazi/package.toml        yazi plugin pins (ya pkg)
 lazygit/config.yml       lazygit config (PR status popup)
 claude/settings.json     Claude Code settings snapshot (copied, not linked)
 Brewfile                 Homebrew dependencies

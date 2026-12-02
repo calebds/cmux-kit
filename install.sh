@@ -60,8 +60,14 @@ link bin/wt                  ~/.local/bin/wt
 link cmux/cmux.json          ~/.config/cmux/cmux.json
 link cmux/automations.json   ~/.cmuxterm/automations.json
 link yazi/yazi.toml          ~/.config/yazi/yazi.toml
+link yazi/package.toml       ~/.config/yazi/package.toml
 link lazygit/config.yml      ~/Library/Application\ Support/lazygit/config.yml
 merge_json claude/settings.json ~/.claude/settings.json
+
+# yazi plugins pinned in yazi/package.toml (e.g. piper, for glow Markdown previews).
+if command -v ya >/dev/null; then
+  ya pkg install >/dev/null 2>&1 && print "  ok      yazi plugins" || print "  note    yazi plugins failed to install: run ya pkg install"
+fi
 
 if [[ -z $(git config --global wt.branchPrefix 2>/dev/null) ]]; then
   print "  note    set your branch prefix: git config --global wt.branchPrefix <you>"
